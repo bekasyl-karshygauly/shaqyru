@@ -10,6 +10,10 @@
     "test:workflow": "playwright test --config playwright.workflow.config.js",
     "test:motion": "playwright test --config playwright.scroll.config.js",
     "test:webgl": "playwright test --config playwright.webgl.config.js",
+    "cloudflare:dev": "wrangler d1 migrations apply shaqyru --local && wrangler dev",
+    "cloudflare:deploy": "wrangler deploy && wrangler d1 migrations apply shaqyru --remote",
+    "cloudflare:test-server": "wrangler d1 migrations apply shaqyru --local --persist-to .wrangler/test && wrangler dev cloudflare/test-worker.js --persist-to .wrangler/test --port 3112 --var ADMIN_KEY:test-admin --var PUBLIC_URL:https://invite.example",
+    "test:cloudflare": "playwright test --config playwright.cloudflare.config.js",
     "telegram:connect": "node --env-file=.env scripts/connect-telegram.js",
     "audio:cleanup": "node --env-file=.env scripts/cleanup-audio.js",
     "assets:build": "node scripts/optimize-covers.js",
@@ -28,7 +32,8 @@
     "preassets:build": "node scripts/prepare-upload-layout.js",
     "preassets:three": "node scripts/prepare-upload-layout.js",
     "precheck": "node scripts/prepare-upload-layout.js",
-    "preaccount:check": "node scripts/prepare-upload-layout.js"
+    "preaccount:check": "node scripts/prepare-upload-layout.js",
+    "pretest:cloudflare": "node scripts/prepare-upload-layout.js"
   },
   "engines": {
     "node": ">=20.6"
@@ -44,6 +49,7 @@
   "devDependencies": {
     "@playwright/test": "^1.64.0",
     "esbuild": "0.28.2",
-    "jsqr": "^1.4.0"
+    "jsqr": "^1.4.0",
+    "wrangler": "^4.177.0"
   }
 }

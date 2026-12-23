@@ -1,0 +1,18 @@
+{
+  // Размещение на Cloudflare. Инструкция: CLOUDFLARE.md
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shaqyru",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "build": {"command": "node scripts/prepare-upload-layout.js"},
+  "alias": {"@napi-rs/canvas": "./cloudflare/no-canvas.js", "iconv-lite": "./cloudflare/utf8-only.js"},
+  // Файлы сайта отдаются без запуска Worker; остальные адреса обрабатывает сервер.
+  "assets": {"directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none"},
+  "d1_databases": [{"binding": "DB", "database_name": "shaqyru", "migrations_dir": "cloudflare/migrations"}],
+  "kv_namespaces": [{"binding": "MEDIA"}],
+  "ratelimits": [{"name": "GUARD", "namespace_id": "1001", "simple": {"limit": 10, "period": 60}}],
+  "triggers": {"crons": ["* * * * *"]},
+  "observability": {"enabled": true}
+}

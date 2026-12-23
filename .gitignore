@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env
+.env.*
+!.env.example
+# Собираются из public/ и assets/ скриптом prepare-upload-layout.js
+/server/public/
+/server/tests/
+/server/test-results/
+/server/playwright-report/
+/server/preview-*

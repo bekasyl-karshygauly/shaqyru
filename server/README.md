@@ -3,6 +3,8 @@
 В корне репозитория должны быть три папки: `server`, `public`, `assets`.
 Их имена и структуру менять не нужно.
 
+Хостинг Cloudflare (Workers, D1, KV): инструкция в [CLOUDFLARE.md](CLOUDFLARE.md).
+
 Хостинг Render: Blueprint Path `server/render.yaml`.
 Конфигурация уже использует Dockerfile `server/Dockerfile` и контекст корня репозитория.
 Docker восстанавливает исходную структуру приложения, включая `/public/covers`.

@@ -2,12 +2,12 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import {defaultCover} from "./public/media-tools.js";
 const esc=v=>String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-export function shareTags(i,publicUrl,canonicalPath){
+export function shareTags(i,publicUrl,canonicalPath,sized=true){
   let origin;try{const u=new URL(publicUrl);if(u.protocol!=="https:"||u.username||u.password)throw 0;origin=u.origin}catch{return '<meta property="og:title" content="Шақыру — приглашение"><meta name="robots" content="noindex">'}
   const s=i?.data,title=i?(s.names||"Шақыру")+" — "+(s.lang==="kz"?"Шақыру":"Приглашение"):"Шақыру — приглашение";
   const guestPath=/^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(canonicalPath||'')?canonicalPath:'/i/'+i?.id;
   const description=i?[s.date,s.time,s.place].filter(Boolean).join(" · "):"Откройте ссылку, чтобы посмотреть приглашение.";
-  return `<meta name="robots" content="noindex"><meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}">${i?`<meta property="og:url" content="${origin}${guestPath}"><meta property="og:image" content="${origin}/share/${i.id}.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`:""}`;
+  return `<meta name="robots" content="noindex"><meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}">${i?`<meta property="og:url" content="${origin}${guestPath}"><meta property="og:image" content="${origin}/share/${i.id}.png">${sized?'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">':""}<meta name="twitter:card" content="summary_large_image">`:""}`;
 }
 export async function shareImage(s,root){
   const canvas=createCanvas(1200,630),ctx=canvas.getContext("2d");

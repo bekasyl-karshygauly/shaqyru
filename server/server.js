@@ -17,12 +17,15 @@ import { readFile } from "node:fs/promises";
 import { createRateLimiter } from "./rate-limits.js";
 import { updateInvitation, assertVersion, versionOf } from "./invitation-store.js";
 
-const root = path.dirname(fileURLToPath(import.meta.url));
+// Workers has no module files on disk; there the page and share options supply them.
+const root = import.meta.url?.startsWith("file:") ? path.dirname(fileURLToPath(import.meta.url)) : "/";
 const ID = /^(?:[a-f0-9]{8}|[a-f0-9]{32})$/, CODE = /^(?:[a-f0-9]{10}|[a-f0-9]{24})$/, TOK = /^[a-f0-9]{48}$/;
 const rid = n => crypto.randomBytes(n).toString("hex");
 const eq = (a,b) => { const x=Buffer.from(String(a)),y=Buffer.from(String(b));return x.length===y.length && crypto.timingSafeEqual(x,y); };
 
-export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
+const readPage = name => readFile(path.join(root,"public",name),"utf8");
+
+export function createApp({ env = process.env, fetchImpl = fetch, page = readPage, share = {image:shareImage,sized:true}, saveAudio } = {}) {
   // Render assigns the HTTPS service URL at runtime; an explicit custom domain wins.
   if(!env.PUBLIC_URL&&env.RENDER_EXTERNAL_URL)env={...env,PUBLIC_URL:env.RENDER_EXTERNAL_URL};
   const base = String(env.SUPABASE_URL || "").replace(/\/rest\/v1\/?$/, "").replace(/\/$/, "");
@@ -62,17 +65,19 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   app.use((req,res,next)=>{const parser=req.path==="/api/upload-audio"?audioJson:/^\/api\/collaboration\/[^/]+$/.test(req.path)?invJson:(/^\/api\/inv(?:\/[^/]+)?$/.test(req.path)||/^\/api\/account\/drafts\/[^/]+$/.test(req.path))?invJson:smallJson;parser(req,res,next)});
   app.use("/api/payments/result",express.urlencoded({extended:false,limit:"64kb",parameterLimit:80}));
   app.use((req,res,next)=>{if(/^\/(?:i\/|preview|admin|view\.html|admin\.html)/.test(req.path))res.set("X-Robots-Tag","noindex, nofollow, noarchive");next()});
-  app.use(express.static(path.join(root,"public")));
-  app.get("/create",(req,res)=>res.sendFile(path.join(root,"public","create.html")));
+  const h=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+  if(page===readPage)app.use(express.static(path.join(root,"public")));
+  const sendPage=name=>h(async(req,res)=>res.type("html").send(await page(name)));
+  app.get(["/","/index.html"],sendPage("index.html"));
+  app.get("/create",sendPage("create.html"));
   app.get("/i/:id",async(req,res,next)=>{try{
     const i=await inv(req.params.id);
     const publicShare=i&&(await entitlement(i)).paid&&!isClosed(i)&&!i.data._access?.passwordHash;
-    const html=await readFile(path.join(root,"public","view.html"),"utf8");
-    res.set("Cache-Control","no-store").type("html").send(html.replace("<!-- SHARE_META -->",shareTags(publicShare?i:null,env.PUBLIC_URL,i?await links.path(i.id):undefined)));
-  }catch(e){res.set("Cache-Control","no-store").sendFile(path.join(root,"public","view.html"))}});
-  app.get("/preview",(req,res)=>res.sendFile(path.join(root,"public","view.html")));
-  app.get("/admin",(req,res)=>res.sendFile(path.join(root,"public","admin.html")));
-  const h=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+    const html=await page("view.html");
+    res.set("Cache-Control","no-store").type("html").send(html.replace("<!-- SHARE_META -->",shareTags(publicShare?i:null,env.PUBLIC_URL,i?await links.path(i.id):undefined,share.sized)));
+  }catch(e){try{res.set("Cache-Control","no-store").type("html").send(await page("view.html"))}catch(error){next(error)}}});
+  app.get("/preview",sendPage("view.html"));
+  app.get("/admin",sendPage("admin.html"));
   const inv=async id=>ID.test(id)?(await sb(`/shq_invitations?id=eq.${id}&select=*`))[0]||null:null;
   const links=createInvitationLinks({sb,inv});
   // A legacy paid flag is never payment proof. Only verified ledger records grant access.
@@ -143,7 +148,8 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   app.get("/share/:id.png",h(async(req,res)=>{
     const i=await inv(req.params.id);
     if(!i||!(await entitlement(i)).paid||isClosed(i)||i.data._access?.passwordHash)return res.status(404).end();
-    res.set("Cache-Control","no-store").type("png").send(await shareImage(clean(i.data),root));
+    const image=await share.image(clean(i.data),root);
+    res.set("Cache-Control","no-store").type(image.type||"png").send(image.body||image);
   }));
   app.post("/api/upload-audio",h(async(req,res)=>{
     req.params.id=String(req.body?.inv||"");const i=await own(req,res);if(!i)return;
@@ -159,6 +165,7 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
       ext==="webm"?buffer.subarray(0,4).equals(Buffer.from([26,69,223,163])):
       ext==="m4a"?buffer.subarray(4,8).toString()==="ftyp":buffer[0]===255&&(buffer[1]&246)===240;
     if(!valid)return res.status(400).json({error:"Содержимое файла не соответствует аудиоформату"});
+    if(saveAudio)return res.json({ok:true,url:await saveAudio({invitation:i.id,id:rid(8),ext,buffer}),title:name});
     const bucket=env.AUDIO_BUCKET||"shaqyru-audio",file=`${i.id}/audio_${rid(8)}.${ext}`;
     const response=await fetchImpl(`${base}/storage/v1/object/${bucket}/${file}`,{method:"POST",headers:{...headers,"Content-Type":`audio/${type}`},body:buffer,signal:AbortSignal.timeout(30000)});
     if(!response.ok)return res.status(503).json({error:"Хранилище музыки не настроено или временно недоступно"});
@@ -223,8 +230,8 @@ export function createApp({ env = process.env, fetchImpl = fetch } = {}) {
   app.get('/:slug',lim('friendly-document',300,60000),h(async(req,res,next)=>{
     const i=await links.resolve(req.params.slug);if(!i)return next();
     const publicShare=(await entitlement(i)).paid&&!isClosed(i)&&!i.data._access?.passwordHash;
-    const html=await readFile(path.join(root,'public','view.html'),'utf8');
-    res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive'}).type('html').send(html.replace('<!-- SHARE_META -->',`<meta name="shq-invitation-id" content="${i.id}">`+shareTags(publicShare?i:null,env.PUBLIC_URL,'/'+req.params.slug)));
+    const html=await page('view.html');
+    res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive'}).type('html').send(html.replace('<!-- SHARE_META -->',`<meta name="shq-invitation-id" content="${i.id}">`+shareTags(publicShare?i:null,env.PUBLIC_URL,'/'+req.params.slug,share.sized)));
   }));
   app.use((err,req,res,next)=>{
     if((err.status||500)>=500)console.error(`Request failed: ${req.method} ${req.path} (${err.status||500})`);if(res.headersSent)return next(err);
