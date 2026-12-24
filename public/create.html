@@ -154,6 +154,7 @@ import {mountSceneEditor} from "/celebration.js";
 import {mountDesignStudio} from "/studio.js";
 import {mountInvitationDelivery} from '/invitation-delivery.js';
 import {previewSnapshot} from '/order-components.js';
+import {relinkPhotos,uploadFile,uploadPhotos,uploadsReady} from '/media-upload.js';
 globalThis.ShaqyruMedia={defaultCover,coverAsset};
 let S,flt="все";
 try{S=JSON.parse(localStorage.getItem("shq"))}catch(e){}
@@ -333,22 +334,23 @@ async function handleAudioUpload(file){
   const statusEl=$("#cab-status");
   statusEl.style.display="block";
   statusEl.innerHTML='<span class="pay-spin"></span> Загрузка песни...';
-  const reader=new FileReader();
-  reader.onload=async()=>{
-    try{
-      await saveSrv();
-      const res=await api("POST","/api/upload-audio",{inv:S.id,name:file.name,data:reader.result});
-      S.mus=res.url;
-      S.musTitle=res.title||file.name.replace(/\.[^/.]+$/,"");
-      sv();
-      statusEl.innerHTML="✓ Песня успешно загружена и установлена!";
-      setTimeout(()=>{statusEl.style.display="none"},3000);
-      renderMusicSection();
-      playPreview(res.url,res.url);
-      showSaveIndicator();
-    }catch(err){statusEl.textContent="Ошибка: "+err.message}
-  };
-  reader.readAsDataURL(file);
+  try{
+    await saveSrv();
+    let res;
+    if(await uploadsReady())res={url:await uploadFile(file,{query:"?inv="+S.id,headers:ownerHeaders()}),title:file.name.slice(0,80)};
+    else{
+      const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Не удалось прочитать файл"));reader.readAsDataURL(file)});
+      res=await api("POST","/api/upload-audio",{inv:S.id,name:file.name,data});
+    }
+    S.mus=res.url;
+    S.musTitle=res.title||file.name.replace(/\.[^/.]+$/,"");
+    sv();
+    statusEl.innerHTML="✓ Песня успешно загружена и установлена!";
+    setTimeout(()=>{statusEl.style.display="none"},3000);
+    renderMusicSection();
+    playPreview(res.url,res.url);
+    showSaveIndicator();
+  }catch(err){statusEl.textContent="Ошибка: "+err.message}
 }
 const ctcDel=$("#ctc-del-btn");
 if(ctcDel){
@@ -391,7 +393,9 @@ function saveSrv(){
   const task=async()=>{
     if(conflicted)throw new Error("Сначала разрешите конфликт версий. Ваш черновик сохранён.");
     if(S.id&&!cloudReady)throw new Error("Дождитесь загрузки приглашения с сервера.");
-    const sentRevision=revision,data=cdata();setSaveStatus("Сохраняем на сервере…");
+    setSaveStatus("Сохраняем на сервере…");
+    const uploaded=await uploadPhotos(S);if(uploaded.size){relinkPhotos(S,uploaded);editHistory?.relink(uploaded);sv()}
+    const sentRevision=revision,data=cdata();
     if(!S.id){const j=await api("POST","/api/inv",{data});S.id=j.id;S.tok=j.tok;S.paid=0;serverVersion=j.version||"legacy";cloudReady=true;sv()}
     else{const j=await api("PUT","/api/inv/"+S.id,{data,version:serverVersion});S.paid=j.paid?1:0;orderState=j.order||orderState;serverVersion=j.version||serverVersion}
     S._dirty=sentRevision!==revision;sv();pv();setSaveStatus(sentRevision===revision?"✓ Сохранено на сервере":"Есть новые изменения · сохраняем…");

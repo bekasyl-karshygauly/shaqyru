@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createApp } from "../server.js";
 import { clean } from "../validate.js";
 import { calendar, eventInstant, csv, maps } from "../public/event-tools.js";
-import { passwordHash, guestToken } from "../invitation-access.js";
+import { passwordHash, passwordMatches, guestToken } from "../invitation-access.js";
+import { audioExtension, imageExtension } from "../media-types.js";
 const id="12345678",owner="a".repeat(48);
 async function fixture(){
   const i={id,edit_token:owner,data:clean({names:"Арман & Айгерім",date:"2026-12-19",time:"18:00",place:"Алтын сарай",dsg:0})};let paid=true,writes=0;
@@ -58,4 +59,16 @@ test("Calendar uses event time zone and all-day dates, escapes injection; map co
   assert.match(calendar(clean({date:"2026-12-19",time:""})),/DTEND;VALUE=DATE:20261220/);
   const routes=maps({lat:"43.2",lng:"76.9"});assert.match(routes.dgis,/76.9,43.2/);assert.match(routes.google,/43.2%2C76.9/);
   const exportText=csv([{name:"=FORMULA()",note:'Quoted "text";\nnext'}]);assert.ok(exportText.startsWith("\ufeff"));assert.match(exportText,/'=FORMULA/);assert.match(exportText,/""text""/);
+});
+
+test("password hashes remember a lighter cost and keep the original format by default",async()=>{
+  const usual=await passwordHash("secret"),light=await passwordHash("secret",1024);
+  assert.match(usual,/^[a-f0-9]{32}:[a-f0-9]{64}$/);assert.match(light,/^[a-f0-9]{32}:[a-f0-9]{64}:1024$/);
+  for(const hash of [usual,light]){assert.equal(await passwordMatches("secret",hash),true);assert.equal(await passwordMatches("Secret",hash),false)}
+  assert.equal(await passwordMatches("secret",light.replace(":1024",":2")),false);assert.equal(await passwordMatches("secret",light.replace(":1024","")),false);
+});
+
+test("file formats are recognised by content",()=>{
+  assert.equal(imageExtension(Buffer.from([255,216,255,224])),"jpg");assert.equal(imageExtension(Buffer.from("\x89PNG\r\n\x1a\n","latin1")),"png");assert.equal(imageExtension(Buffer.from("RIFF0000WEBP")),"webp");assert.equal(imageExtension(Buffer.from("<svg/>")),null);assert.equal(imageExtension(Buffer.alloc(0)),null);
+  assert.equal(audioExtension("mpeg",Buffer.from("ID3x")),"mp3");assert.equal(audioExtension("mp4",Buffer.from("0000ftyp")),"m4a");assert.equal(audioExtension("wav",Buffer.from("RIFF0000WEBP")),null);assert.equal(audioExtension("constructor",Buffer.from("ID3")),null);
 });

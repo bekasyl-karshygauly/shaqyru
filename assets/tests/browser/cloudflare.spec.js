@@ -3,7 +3,11 @@
 import {test,expect} from '@playwright/test';
 import crypto from 'node:crypto';
 const adminKey={'x-admin-key':'test-admin'};
-const image=size=>'data:image/jpeg;base64,'+crypto.randomBytes(size).toString('base64');
+const jpeg=size=>Buffer.concat([Buffer.from([255,216,255,224]),crypto.randomBytes(size)]);
+const image=size=>'data:image/jpeg;base64,'+jpeg(size).toString('base64');
+const bytesOf=photo=>Buffer.from(photo.split(',')[1],'base64');
+const file=async url=>(await request.get(url)).body();
+const upload=(data,type,{query='',headers={}}={})=>request.post('/api/media'+query,{headers:{'content-type':type,...headers},data});
 let request;
 test.beforeEach(async({request:r})=>{request=r;await r.post('/__test/reset')});
 const sql=async(query,...binds)=>(await request.post('/__test/sql',{data:{sql:query,binds}})).json();
@@ -17,13 +21,38 @@ async function publish(i){
 test('photos above the D1 row limit survive saving, reading and approval copies',async()=>{
   const photo=image(1_500_000),story=[{src:image(900_000)},{src:photo}],i=await create({photo,story});
   const status=await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers}));
-  expect(status.data.photo===photo).toBe(true);expect(status.data.story[0].src===story[0].src).toBe(true);expect(status.data.story[1].src===photo).toBe(true);
+  expect(status.data.photo).toMatch(/^\/uploads\/[a-f0-9]{64}\.jpg$/);expect(status.data.story[1].src).toBe(status.data.photo);
+  expect((await file(status.data.photo)).equals(bytesOf(photo))).toBe(true);expect((await file(status.data.story[0].src)).equals(bytesOf(story[0].src))).toBe(true);
   const [row]=await sql('SELECT length(data) size FROM shq_invitations WHERE id=?1',i.id);expect(row.size).toBeLessThan(20000);
   expect((await sql('SELECT count(*) n FROM shq_media'))[0].n).toBeGreaterThanOrEqual(2);
   const o=await json(await request.post(`/api/inv/${i.id}/order`,{headers:i.headers,data:{version:i.version,contact:{name:'Тест',phone:'+77001234567'}}}));
   const q=await json(await request.post(`/api/admin/orders/${i.id}/quote`,{headers:adminKey,data:{version:o.version,amount:5000}}));
   const a=await json(await request.post(`/api/inv/${i.id}/order/accept`,{headers:i.headers,data:{version:q.version,quoteId:q.order.quote.id}}));expect(a.order.approval.current).toBe(true);
-  const agreed=await json(await request.get(`/api/inv/${i.id}/order/agreement`,{headers:i.headers}));expect(agreed.data.photo===photo).toBe(true);
+  const agreed=await json(await request.get(`/api/inv/${i.id}/order/agreement`,{headers:i.headers}));expect(agreed.data.photo).toBe(status.data.photo);
+});
+
+test('files are uploaded separately so an invitation with photos stays small',async()=>{
+  const photo=jpeg(1_500_000),{url}=await json(await upload(photo,'image/jpeg'));expect((await json(await upload(photo,'image/jpeg'))).url).toBe(url);
+  const got=await request.get(url);expect(got.headers()['content-type']).toBe('image/jpeg');expect(got.headers()['x-content-type-options']).toBe('nosniff');expect((await got.body()).equals(photo)).toBe(true);
+  const i=await create({photo:url,introPhoto:url,story:[{src:url}]}),read=await request.get(`/api/inv/${i.id}/status`,{headers:i.headers});
+  expect((await read.json()).data).toMatchObject({photo:url,introPhoto:url,story:[{src:url}]});expect((await read.body()).length).toBeLessThan(5000);
+  expect((await request.get('/uploads/'+'a'.repeat(64)+'.jpg')).status()).toBe(404);
+});
+
+test('uploads accept only real photos and music of the owner',async()=>{
+  await json(await upload('<svg xmlns="http://www.w3.org/2000/svg"/>','image/svg+xml'),400);await json(await upload('<script>1</script>','image/jpeg'),400);await json(await upload('x','text/html'),415);
+  await json(await upload(jpeg(11*1024*1024),'image/jpeg'),413);
+  const i=await create(),other=await create(),wav=Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),crypto.randomBytes(100_000)]),query='?inv='+i.id;
+  await json(await upload(wav,'audio/wav',{query}),403);await json(await upload(wav,'audio/wav',{query,headers:other.headers}),403);await json(await upload(Buffer.from('not music'),'audio/mpeg',{query,headers:i.headers}),400);
+  const {url}=await json(await upload(wav,'audio/wav',{query,headers:i.headers}));expect((await file(url)).equals(wav)).toBe(true);
+});
+
+test('the editor sends photos as files and keeps undo history',async({page})=>{
+  const saved=[];page.on('request',r=>{if(r.method()!=='GET'&&/\/api\/inv/.test(r.url()))saved.push(r.postData()||'')});
+  await page.goto('/create?lang=ru');await page.getByRole('tab').nth(3).click();await page.locator('#photo').setInputFiles('public/covers/wedding.jpg');await page.locator('#photo-apply').click();await expect(page.locator('#photo-feedback')).toContainText('Фото добавлено');
+  await page.locator('#buy').evaluate(b=>b.click());await page.locator('#order-name').fill('Клиент');await page.locator('#order-email').fill('client@example.com');await page.locator('#order-submit').click();await expect(page.locator('#client-workflow-status')).toContainText('Новая заявка');
+  const photo=await page.evaluate(()=>JSON.parse(localStorage.getItem('shq')).photo);expect(photo).toMatch(/^\/uploads\/[a-f0-9]{64}\.jpg$/);expect(saved.length).toBeGreaterThan(0);expect(saved.join()).not.toContain('data:image');
+  await page.keyboard.press('Escape');await page.reload();await expect(page.locator('#history-undo')).toBeEnabled();await expect(page.locator(`img[src="${photo}"]`).first()).toBeAttached();
 });
 
 test('a client cannot insert a reference to stored media',async()=>{

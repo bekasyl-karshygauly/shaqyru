@@ -2,7 +2,7 @@
 // выполняет используемое подмножество запросов в Cloudflare D1, поэтому правила
 // заказов, доступа и версий остаются общими для обоих вариантов размещения.
 // Неизвестная таблица, поле или фильтр отклоняется, а не игнорируется.
-import {storeMedia,loadMedia} from './media.js';
+import {storeMedia} from './media.js';
 
 const T={
   shq_invitations:{cols:'id edit_token data price paid paid_tier created',json:['data'],bool:['paid']},
@@ -49,11 +49,7 @@ const read=(row,fields)=>Object.fromEntries(fields.map(f=>{const v=row[f.as];ret
 
 export function createD1Rest({DB,MEDIA}){
   const all=async(sql,...binds)=>(await DB.prepare(sql).bind(...binds).all()).results;
-  async function rows(result,fields){
-    const items=result.map(r=>read(r,fields));
-    for(const f of fields)if(f.name==='data')await loadMedia(MEDIA,items.map(i=>i[f.as]));
-    return items;
-  }
+  const rows=(result,fields)=>result.map(r=>read(r,fields));
   async function encode(name,table,body){
     const out={};
     for(const [key,value]of Object.entries(body)){

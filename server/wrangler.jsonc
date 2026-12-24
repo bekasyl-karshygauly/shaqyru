@@ -12,7 +12,7 @@
   "assets": {"directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none"},
   "d1_databases": [{"binding": "DB", "database_name": "shaqyru", "migrations_dir": "cloudflare/migrations"}],
   "kv_namespaces": [{"binding": "MEDIA"}],
-  "ratelimits": [{"name": "GUARD", "namespace_id": "1001", "simple": {"limit": 10, "period": 60}}],
+  "ratelimits": [{"name": "GUARD", "namespace_id": "1001", "simple": {"limit": 10, "period": 60}}, {"name": "UPLOADS", "namespace_id": "1002", "simple": {"limit": 40, "period": 60}}],
   "vars": {"PUBLIC_URL": "https://shaqyru.shaqyru-kz.workers.dev"},
   "triggers": {"crons": ["* * * * *"]},
   "observability": {"enabled": true}

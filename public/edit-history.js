@@ -1,4 +1,5 @@
 import {cleanTranslations} from './guest-language.js';
+import {relinkPhotos} from './media-upload.js';
 const excluded=new Set(['id','tok','paid','paidTier','closed','closeAt']);
 const content=s=>Object.fromEntries(Object.entries(s).filter(([k])=>!k.startsWith('_')&&!excluded.has(k)));
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
@@ -11,6 +12,7 @@ export function createHistory(initial,{limit=30,bytes=24*1024*1024,now=Date.now}
     capture(s){const data=content(s),previous=entries[index];if(same(previous.data,data))return false;const fields=[...new Set([...Object.keys(data),...Object.keys(previous.data)])].filter(k=>!same(data[k],previous.data[k]));const at=now();const merge=index>0&&index===entries.length-1&&at-previous.at<700&&same(previous.fields,fields);entries=entries.slice(0,index+1);const entry={data:structuredClone(data),fields,at};if(merge)entries[index]=entry;else{entries.push(entry);index++}trim();return true},
     go(target){if(target<0||target>=entries.length)return null;index=target;return structuredClone(entries[index].data)},
     load(saved,current){const migrate=data=>content({...data,...('bilingual' in current?{bilingual:data.bilingual===true,translations:cleanTranslations(data.translations)}:{})});if(!saved||!Array.isArray(saved.entries)||!Number.isInteger(saved.index)||!saved.entries[saved.index]||!same(migrate(saved.entries[saved.index].data),content(current)))return false;entries=saved.entries.map(e=>({data:migrate(e.data),fields:Array.isArray(e.fields)?e.fields:[],at:e.at}));index=saved.index;trim();return true},
+    relink(urls){for(const e of entries)relinkPhotos(e.data,urls)},
     serialize(){return {entries,index}}
   };
 }
@@ -28,5 +30,5 @@ export function mountEditHistory(host,{key,state,apply}){
   find('#history-undo').onclick=()=>go(history.index-1);find('#history-redo').onclick=()=>go(history.index+1);
   document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open],.intro')||e.target.closest('input,textarea,select,[contenteditable="true"]')||e.altKey||!(e.ctrlKey||e.metaKey))return;if(e.code==='KeyZ'||e.code==='KeyY'){e.preventDefault();go(history.index+(e.shiftKey||e.code==='KeyY'?1:-1))}});
   db.then(d=>new Promise((resolve,reject)=>{const r=d.transaction('history').objectStore('history').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})).then(saved=>{if(revision===0&&history.load(saved,state()))render()}).catch(()=>{storageFailed=true;render()});
-  render();return {capture(){if(!restoring&&history.capture(state())){revision++;persist();render()}},update:render};
+  render();return {capture(){if(!restoring&&history.capture(state())){revision++;persist();render()}},relink(urls){history.relink(urls);persist()},update:render};
 }

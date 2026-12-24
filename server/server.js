@@ -16,6 +16,7 @@ import { shareTags, shareImage } from "./share-image.js";
 import { readFile } from "node:fs/promises";
 import { createRateLimiter } from "./rate-limits.js";
 import { updateInvitation, assertVersion, versionOf } from "./invitation-store.js";
+import { AUDIO_LIMIT, audioExtension } from "./media-types.js";
 
 // Workers has no module files on disk; there the page and share options supply them.
 const root = import.meta.url?.startsWith("file:") ? path.dirname(fileURLToPath(import.meta.url)) : "/";
@@ -25,7 +26,7 @@ const eq = (a,b) => { const x=Buffer.from(String(a)),y=Buffer.from(String(b));re
 
 const readPage = name => readFile(path.join(root,"public",name),"utf8");
 
-export function createApp({ env = process.env, fetchImpl = fetch, page = readPage, share = {image:shareImage,sized:true}, saveAudio } = {}) {
+export function createApp({ env = process.env, fetchImpl = fetch, page = readPage, share = {image:shareImage,sized:true}, saveAudio, mediaUploads = false, passwordCost } = {}) {
   // Render assigns the HTTPS service URL at runtime; an explicit custom domain wins.
   if(!env.PUBLIC_URL&&env.RENDER_EXTERNAL_URL)env={...env,PUBLIC_URL:env.RENDER_EXTERNAL_URL};
   const base = String(env.SUPABASE_URL || "").replace(/\/rest\/v1\/?$/, "").replace(/\/$/, "");
@@ -102,7 +103,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
   async function clientWhatsAppReady(){if(!clientNotifications.config.configured||!clientNotifications.config.publicUrl)return false;if(clientReadiness.until>Date.now())return clientReadiness.ready;const status=await clientNotifications.status();clientReadiness={until:Date.now()+10000,ready:!!status.queueReady};return clientReadiness.ready}
   mountOrders(app,{env,sb,inv,own,h,limit:lim,notifications,clientNotifications,clientWhatsAppReady,links});
   mountAccounts(app,{env,base,key,sb,fetchImpl,limit:lim});
-  app.get("/api/config",h(async(req,res)=>res.json({orderMode:'manual',paymentsReady:false,rsvpDetailsReady:await rsvpDetailsReady(),clientNotifications:{whatsapp:await clientWhatsAppReady()}})));
+  app.get("/api/config",h(async(req,res)=>res.json({orderMode:'manual',paymentsReady:false,mediaUploads,rsvpDetailsReady:await rsvpDetailsReady(),clientNotifications:{whatsapp:await clientWhatsAppReady()}})));
   app.get("/health",(req,res)=>res.json({status:"ok"}));
   app.get('/api/inv/:id/link',h(async(req,res)=>{const i=await own(req,res);if(!i)return;res.json({path:await links.path(i.id)})}));
   app.post('/api/inv/:id/link',lim('invitation-link',30,60000),h(async(req,res)=>{
@@ -136,7 +137,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     const i=await own(req,res);if(!i)return;const password=req.body?.password;
     assertVersion(i,req.body?.version);
     if(typeof password!=="string"||(password!==""&&(password.length<4||password.length>128)))return res.status(400).json({error:"Пароль должен содержать от 4 до 128 символов"});
-    const data={...i.data,_access:{passwordHash:password?await passwordHash(password):""}};
+    const data={...i.data,_access:{passwordHash:password?await passwordHash(password,passwordCost):""}};
     const version=await updateInvitation(sb,i,data);res.json({passwordSet:!!password,version});
   }));
   app.post("/api/i/:id/unlock",h(async(req,res)=>{
@@ -157,14 +158,9 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     const match=/^data:audio\/(mpeg|mp3|wav|x-wav|m4a|x-m4a|mp4|aac|ogg|webm);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(b.data||""));
     if(!match)return res.status(400).json({error:"Выберите аудиофайл MP3, M4A, WAV или OGG"});
     const buffer=Buffer.from(match[2],"base64");
-    if(!buffer.length||buffer.length>15*1024*1024)return res.status(400).json({error:"Размер файла должен быть от 1 байта до 15 МБ"});
-    const type=match[1],ext=({mpeg:"mp3",mp3:"mp3",wav:"wav","x-wav":"wav",m4a:"m4a","x-m4a":"m4a",mp4:"m4a",aac:"aac",ogg:"ogg",webm:"webm"})[type];
-    const valid=ext==="mp3"?(buffer.subarray(0,3).toString()==="ID3"||(buffer[0]===255&&(buffer[1]&224)===224)):
-      ext==="wav"?buffer.subarray(0,4).toString()==="RIFF"&&buffer.subarray(8,12).toString()==="WAVE":
-      ext==="ogg"?buffer.subarray(0,4).toString()==="OggS":
-      ext==="webm"?buffer.subarray(0,4).equals(Buffer.from([26,69,223,163])):
-      ext==="m4a"?buffer.subarray(4,8).toString()==="ftyp":buffer[0]===255&&(buffer[1]&246)===240;
-    if(!valid)return res.status(400).json({error:"Содержимое файла не соответствует аудиоформату"});
+    if(!buffer.length||buffer.length>AUDIO_LIMIT)return res.status(400).json({error:"Размер файла должен быть от 1 байта до 15 МБ"});
+    const type=match[1],ext=audioExtension(type,buffer);
+    if(!ext)return res.status(400).json({error:"Содержимое файла не соответствует аудиоформату"});
     if(saveAudio)return res.json({ok:true,url:await saveAudio({invitation:i.id,id:rid(8),ext,buffer}),title:name});
     const bucket=env.AUDIO_BUCKET||"shaqyru-audio",file=`${i.id}/audio_${rid(8)}.${ext}`;
     const response=await fetchImpl(`${base}/storage/v1/object/${bucket}/${file}`,{method:"POST",headers:{...headers,"Content-Type":`audio/${type}`},body:buffer,signal:AbortSignal.timeout(30000)});

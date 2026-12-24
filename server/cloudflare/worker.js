@@ -4,15 +4,19 @@ import {env,waitUntil} from 'cloudflare:workers';
 import {createApp} from '../server.js';
 import {defaultCover} from '../public/media-tools.js';
 import {createD1Rest} from './d1-rest.js';
-import {saveAudio,serveAudio} from './media.js';
+import {readImage,saveAudio,serveUpload,uploadMedia} from './media.js';
 
 const PORT=8080,DATABASE='https://d1.internal';
+// Полная стоимость scrypt (16384) в несколько раз превышает 10 мс процессора,
+// отведённые запросу. Подбор пароля сдерживает счётчик GUARD.
+const PASSWORD_COST=1024;
 const asset=path=>env.ASSETS.fetch(new Request('https://assets.internal'+path));
 const page=async name=>{const r=await asset('/'+name);if(!r.ok)throw new Error('Page is missing: '+name);return r.text()};
 // Рисование PNG не укладывается в лимит процессора Workers, поэтому обложка
 // ссылки — само фото приглашения. Имена, дата и место передаются в og-тегах.
 async function shareCover(s){
-  const source=s.photo||(s.cover==='none'?'':s.cover)||defaultCover(s.ev,s.dsg),inline=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(source);
+  const source=s.photo||(s.cover==='none'?'':s.cover)||defaultCover(s.ev,s.dsg),upload=await readImage(env.MEDIA,source),inline=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(source);
+  if(upload)return upload;
   if(inline)return {type:inline[1],body:Buffer.from(inline[2],'base64')};
   const r=await asset(/^\/covers\/[\w-]+\.jpg$/.test(source)?source:defaultCover(s.ev,s.dsg));
   if(!r.ok)throw new Error('Cover is missing');return {type:'jpeg',body:Buffer.from(await r.arrayBuffer())};
@@ -20,7 +24,7 @@ async function shareCover(s){
 const rest=createD1Rest(env);
 function build(origin){
   const settings={...env,PUBLIC_URL:env.PUBLIC_URL||origin,TRUST_PROXY_HOPS:'1',SUPABASE_URL:DATABASE,SUPABASE_SERVICE_KEY:'sb_d1_binding',SUPABASE_ANON_KEY:''};
-  return createApp({env:settings,page,share:{image:shareCover,sized:false},saveAudio:file=>saveAudio(env.MEDIA,file),
+  return createApp({env:settings,page,share:{image:shareCover,sized:false},saveAudio:file=>saveAudio(env.MEDIA,file),mediaUploads:true,passwordCost:PASSWORD_COST,
     fetchImpl:(url,options)=>String(url).startsWith(DATABASE+'/')?rest(url,options):fetch(url,options)});
 }
 // Отправка продолжается после ответа клиенту; остальное повторит расписание.
@@ -36,7 +40,8 @@ const handler=httpServerHandler({port:PORT});
 export default {
   async fetch(request,bindings,context){
     const url=new URL(request.url),ip=request.headers.get('cf-connecting-ip')||'0.0.0.0';
-    const audio=await serveAudio(env.MEDIA,request);if(audio)return audio;
+    const upload=await serveUpload(env.MEDIA,request);if(upload)return upload;
+    if(request.method==='POST'&&url.pathname==='/api/media')return uploadMedia(env,request,ip);
     // Счётчики Express живут в памяти одного экземпляра Worker, поэтому подбор
     // пароля приглашения дополнительно ограничивает счётчик Cloudflare.
     if(request.method==='POST'&&/^\/api\/i\/[^/]+\/unlock$/.test(url.pathname)){
