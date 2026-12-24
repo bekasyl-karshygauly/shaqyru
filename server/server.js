@@ -150,7 +150,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     const i=await inv(req.params.id);
     if(!i||!(await entitlement(i)).paid||isClosed(i)||i.data._access?.passwordHash)return res.status(404).end();
     const image=await share.image(clean(i.data),root);
-    res.set("Cache-Control","no-store").type(image.type||"png").send(image.body||image);
+    res.set({"Cache-Control":"no-store",...image.headers}).type(image.type||"png").send(image.body||image);
   }));
   app.post("/api/upload-audio",h(async(req,res)=>{
     req.params.id=String(req.body?.inv||"");const i=await own(req,res);if(!i)return;

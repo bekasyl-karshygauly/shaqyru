@@ -4,19 +4,20 @@ import {env,waitUntil} from 'cloudflare:workers';
 import {createApp} from '../server.js';
 import {defaultCover} from '../public/media-tools.js';
 import {createD1Rest} from './d1-rest.js';
-import {readImage,saveAudio,serveUpload,uploadMedia} from './media.js';
+import {isImageFile,saveAudio,serveUpload,uploadMedia} from './media.js';
 
 const PORT=8080,DATABASE='https://d1.internal';
 // Полная стоимость scrypt (16384) в несколько раз превышает 10 мс процессора,
 // отведённые запросу. Подбор пароля сдерживает счётчик GUARD.
-const PASSWORD_COST=1024;
+const PASSWORD_COST=1024,FILE_HEADER='X-Shaqyru-File';
 const asset=path=>env.ASSETS.fetch(new Request('https://assets.internal'+path));
 const page=async name=>{const r=await asset('/'+name);if(!r.ok)throw new Error('Page is missing: '+name);return r.text()};
 // Рисование PNG не укладывается в лимит процессора Workers, поэтому обложка
 // ссылки — само фото приглашения. Имена, дата и место передаются в og-тегах.
 async function shareCover(s){
-  const source=s.photo||(s.cover==='none'?'':s.cover)||defaultCover(s.ev,s.dsg),upload=await readImage(env.MEDIA,source),inline=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(source);
-  if(upload)return upload;
+  const source=s.photo||(s.cover==='none'?'':s.cover)||defaultCover(s.ev,s.dsg),inline=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(source);
+  // Доступ проверяет сервер, а файл отдаёт Worker: пересылка через Express дорога.
+  if(isImageFile(source))return {type:'jpeg',body:Buffer.from('-'),headers:{[FILE_HEADER]:source}};
   if(inline)return {type:inline[1],body:Buffer.from(inline[2],'base64')};
   const r=await asset(/^\/covers\/[\w-]+\.jpg$/.test(source)?source:defaultCover(s.ev,s.dsg));
   if(!r.ok)throw new Error('Cover is missing');return {type:'jpeg',body:Buffer.from(await r.arrayBuffer())};
@@ -50,7 +51,10 @@ export default {
     }
     app??=application(url.origin);
     const headers=new Headers(request.headers);headers.set('x-forwarded-for',ip);headers.set('x-forwarded-proto',url.protocol.slice(0,-1));
-    return handler.fetch(new Request(request,{headers}),bindings,context);
+    const response=await handler.fetch(new Request(request,{headers}),bindings,context),file=response.headers.get(FILE_HEADER);
+    if(!file)return response;
+    const image=await serveUpload(env.MEDIA,new Request(url.origin+file,{method:request.method}));
+    const cover=new Response(image.body,image);cover.headers.set('Cache-Control','no-store');return cover;
   },
   async scheduled(){
     if(!env.PUBLIC_URL)return;

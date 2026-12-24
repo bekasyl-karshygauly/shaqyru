@@ -68,10 +68,7 @@ const TYPE={jpg:'image/jpeg',png:'image/png',webp:'image/webp',mp3:'audio/mpeg',
 export async function saveAudio(MEDIA,{invitation,id,ext,buffer}){
   const file=`${invitation}_${id}.${ext}`;await MEDIA.put(FILE+file,buffer);return '/uploads/'+file;
 }
-export async function readImage(MEDIA,path){
-  const name=UPLOAD.exec(path)?.[1],type=TYPE[name?.split('.')[1]];if(!type?.startsWith('image/'))return null;
-  const bytes=await MEDIA.get(FILE+name,'arrayBuffer');return bytes&&{type,body:Buffer.from(bytes)};
-}
+export const isImageFile=path=>/^\/uploads\/[a-f0-9]{64}\.(?:jpg|png|webp)$/.test(path);
 export async function serveUpload(MEDIA,request){
   const name=UPLOAD.exec(new URL(request.url).pathname)?.[1];
   if(!name||!['GET','HEAD'].includes(request.method))return null;
