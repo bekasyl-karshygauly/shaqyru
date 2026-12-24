@@ -13,6 +13,7 @@
   "d1_databases": [{"binding": "DB", "database_name": "shaqyru", "migrations_dir": "cloudflare/migrations"}],
   "kv_namespaces": [{"binding": "MEDIA"}],
   "ratelimits": [{"name": "GUARD", "namespace_id": "1001", "simple": {"limit": 10, "period": 60}}],
+  "vars": {"PUBLIC_URL": "https://shaqyru.shaqyru-kz.workers.dev"},
   "triggers": {"crons": ["* * * * *"]},
   "observability": {"enabled": true}
 }
