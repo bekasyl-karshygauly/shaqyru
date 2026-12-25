@@ -139,18 +139,21 @@ test('the organizer deletes a published invitation in the cabinet',async({page})
 test('the client learns that the invitation is gone and continues with the draft',async({page})=>{
   const song=wav(),i=await create({photo:await store(),story:[{src:await store()}],place:'Сад торжеств'}),{url:mus}=await json(await upload(song,'audio/wav',{query:'?inv='+i.id,headers:i.headers}));
   const p=await publish(i),opened=await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers})),draft=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('shq')));
-  await page.route(/fonts\./,route=>route.abort());await page.goto('/privacy');
+  await page.setViewportSize({width:390,height:664});await page.route(/fonts\./,route=>route.abort());await page.goto('/privacy');
   await page.evaluate(state=>localStorage.setItem('shq',JSON.stringify(state)),{...opened.data,mus,musTitle:'song',id:i.id,tok:i.tok,_dirty:false,_serverVersion:p.version});
   await page.goto('/create');await expect(page.locator('#save-status')).toContainText('Сохранено на сервере');await expect(page.locator('#invitation-missing')).toBeHidden();
   await json(await remove(i,p.version));
 
   // Открытый редактор узнаёт об этом при первом же сохранении, правка остаётся в браузере.
-  await page.getByRole('tab',{name:/Данные/}).click();await page.locator('#names').fill('Асель & Данияр');
-  const notice=page.locator('#invitation-missing');await expect(notice).toBeVisible();await expect(page.locator('#save-status')).toContainText('Приглашения больше нет на сервере');await expect(page.locator('#editor-delivery-panel')).toBeHidden();
-  await page.reload();await expect(notice).toBeVisible();await expect(page.locator('#editor-delivery-panel')).toBeHidden();expect(await draft()).toMatchObject({id:i.id,names:'Асель & Данияр'});
+  const notice=page.locator('#invitation-missing'),down=()=>page.evaluate(()=>scrollTo({top:document.body.scrollHeight,behavior:'instant'}));
+  // Сообщение целиком на экране и не закрыто меню, даже если страница была прокручена вниз.
+  const seen=locator=>expect.poll(()=>locator.evaluate(el=>{const r=el.getBoundingClientRect();return [r.top+4,r.bottom-4].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)))})).toBe(true);
+  await page.getByRole('tab',{name:/Данные/}).click();await page.locator('#names').fill('Асель & Данияр');await down();
+  await expect(notice).toBeVisible();await seen(notice);await expect(page.locator('#save-status')).toContainText('Приглашения больше нет на сервере');await expect(page.locator('#editor-delivery-panel')).toBeHidden();
+  await down();await page.reload();await expect(notice).toBeVisible();await seen(notice);await expect(page.locator('#editor-delivery-panel')).toBeHidden();expect(await draft()).toMatchObject({id:i.id,names:'Асель & Данияр'});
   await page.locator('#top-lang [data-l=kz]').click();await expect(notice).toContainText('Бұл шақыру серверде енді жоқ');await page.locator('#top-lang [data-l=ru]').click();
 
-  await page.locator('#restart-draft').click();await expect(page.locator('#files-missing')).toBeVisible();await expect(notice).toBeHidden();
+  await page.locator('#restart-draft').click();await expect(page.locator('#files-missing')).toBeVisible();await seen(page.locator('#files-missing'));await expect(notice).toBeHidden();
   const fresh=await draft();expect(fresh).toMatchObject({names:'Асель & Данияр',place:'Сад торжеств',photo:'',story:[],mus:'',musTitle:''});expect(fresh.id).toBeUndefined();expect(fresh.tok).toBeUndefined();
   await page.locator('#files-missing-close').click();await expect(page.locator('#files-missing')).toBeHidden();
   await page.locator('#buy').click();await page.locator('#order-name').fill('Клиент');await page.locator('#order-email').fill('client@example.com');await page.locator('#order-submit').click();await expect(page.locator('#client-workflow-status')).toContainText('Новая заявка');

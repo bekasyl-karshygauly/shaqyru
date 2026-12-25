@@ -16,7 +16,7 @@ async function cabinet(page,records,{open=records[0].id,path='/admin'}={}){
       const offset=Number(url.searchParams.get('offset')),all=[...state.records.values()];state.lists.push(offset);
       return route.fulfill({json:{items:all.slice(offset,offset+20).map(r=>({id:r.id,names:r.data.names,order:r.order})),nextOffset:all.length>offset+20?offset+20:null}});
     }
-    if(url.pathname==='/api/admin/statistics')return route.fulfill({json:{total:state.records.size,published:0,archived:0,agreed_amount:0,by_status:{},designs:[]}});
+    if(url.pathname==='/api/admin/statistics')return route.fulfill({json:{total:state.records.size,published:0,archived:0,agreed_amount:0,by_status:state.records.size?{submitted:state.records.size}:{},designs:[]}});
     if(!id)return route.fulfill({json:{}});
     const r=state.records.get(id);
     if(request.method()==='DELETE'){state.deletes.push({id,...request.postDataJSON()});if(state.answer)return state.answer(route,r)}
@@ -70,7 +70,7 @@ test('One deletion is sent and its result takes the place of the order in the li
   await expect(page.locator('#admin-status')).toHaveText('Список обновлён');await expect(result).toBeFocused();await expect(result).toBeInViewport();
   expect(await page.locator('#ls>*').evaluateAll(rows=>rows.map(row=>row.dataset.id||'removed'))).toEqual([second,'removed','cccccccc']);
   expect(state.deletes).toEqual([{id:first,version:'version-1'}]);expect(new URL(page.url()).hash).toBe('');
-  await expect(page.locator('#admin-statistics')).toContainText('2');
+  await expect(page.locator('#admin-statistics')).toContainText('2');await expect(page.locator('#admin-statistics-status')).toHaveText('Новая заявка: 2. Согласованная стоимость не означает получение оплаты.');
   await page.locator('#admin-refresh').click();await expect(result).toHaveCount(0);await expect(page.locator('.order-item')).toHaveCount(2);
 });
 
@@ -93,6 +93,8 @@ test('After a lost answer the same button finds out whether the invitation is go
   state.answer=null;await confirm(page).click();await expect(page.locator('.order-removed')).toHaveText('Приглашение «Арман & Айгерім» уже было удалено.');await expect(page.locator('.order-item')).toHaveCount(1);
   await page.locator('.order-item button').click();await ask(page);await expect(page.locator('#admin-delete-error')).toBeEmpty();
   state.answer=route=>route.fulfill({status:403,json:{error:'Нет доступа к кабинету'}});await confirm(page).click();await expect(page.locator('#admin-delete-error')).toHaveText('Нет доступа к кабинету');await expect(page.locator('.order-removed')).toHaveCount(0);
+  // Удалена последняя заявка: в пустом кабинете остаются понятные тексты.
+  state.answer=null;await confirm(page).click();await expect(page.locator('.order-item')).toHaveCount(0);await expect(page.locator('#admin-statistics-status')).toHaveText('Согласованная стоимость не означает получение оплаты.');
 });
 
 test('Deleting the only order of the second page returns to the first one',async({page})=>{

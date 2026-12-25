@@ -420,7 +420,9 @@ function saveSrv(){
 const saveFailed=e=>{if(!missing)setSaveStatus("Ошибка сохранения: "+e.message,true)};
 function showConflict(){conflicted=true;clearTimeout(cloudTimer);$("#edit-conflict").hidden=false;setSaveStatus("Конфликт версий · черновик сохранён в браузере",true)}
 // Организатор удалил приглашение. Новое создаётся только по нажатию, чтобы не потерять доступ из-за случайного ответа сервера.
-function showMissing(){if(missing)return;missing=true;conflicted=cloudReady=false;clearTimeout(cloudTimer);orderState=null;S.paid=0;$("#edit-conflict").hidden=true;$("#invitation-missing").hidden=false;pv();setSaveStatus("Приглашения больше нет на сервере · черновик сохранён в браузере",true)}
+function showMissing(){if(missing)return;missing=true;conflicted=cloudReady=false;clearTimeout(cloudTimer);orderState=null;S.paid=0;$("#edit-conflict").hidden=true;pv();setSaveStatus("Приглашения больше нет на сервере · черновик сохранён в браузере",true);showNotice("#invitation-missing")}
+// Сообщения стоят над формой: если страница прокручена вниз, клиент их не увидит.
+function showNotice(id){const el=$(id);el.hidden=false;el.scrollIntoView({block:"center",behavior:"instant"})}
 $("#restart-draft").onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{await librarySave.catch(()=>{});await saveDraft(libraryKey,{...copyDraft(S),names:S.names});location.replace("/create?draft="+libraryKey)}catch{button.disabled=false;setSaveStatus("Не удалось сохранить черновик в браузере",true)}};
 $("#files-missing-close").onclick=()=>{$("#files-missing").hidden=true};
 $("#download-draft").onclick=()=>download(JSON.stringify(cdata(),null,2),"application/json;charset=utf-8","invitation-draft.json");
@@ -524,7 +526,7 @@ sceneEditor=mountSceneEditor($('#scene-editor'),{state:()=>S,onChange:showSaveIn
 introPhotoEditor=mountIntroPhotoEditor($('#intro-photo-editor'),{state:()=>S,onChange:()=>{sv();showSaveIndicator()}});
 all();if(!S.id)sv();const studio=mountDesignStudio({state:()=>S});mountEditorAssistant({state:()=>S,navigation:studio.navigation,applyPhoto:photo=>{S.photo=photo;introPhotoEditor.update();pv(1);showSaveIndicator()}});document.querySelector("#app").inert=false;document.querySelector("#app").removeAttribute("aria-busy");
 editHistory=mountEditHistory($('#editor-history'),{key:libraryKey,state:()=>S,apply:data=>{Object.assign(S,data);all();showSaveIndicator()}});
-if(!S.id)void dropDeletedFiles(S).then(dropped=>{if(!dropped)return;all();showSaveIndicator();$('#files-missing').hidden=false});
+if(!S.id)void dropDeletedFiles(S).then(dropped=>{if(!dropped)return;all();showSaveIndicator();showNotice('#files-missing')});
 const occasion=new URLSearchParams(location.search).get('occasion');if(occasion!==null&&/^\d+$/.test(occasion)&&Number(occasion)<EV.length){if(!hadDraft)$("#ev").querySelector(`[data-i="${Number(occasion)}"]`)?.click();else setSaveStatus(S.lang==='kz'?'Сақталған нобайыңыз ашылды':'Открыт ваш сохранённый черновик');const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('occasion');history.replaceState(null,'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash)}
 }
 </script></body></html>
