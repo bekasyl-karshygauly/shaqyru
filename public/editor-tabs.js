@@ -30,9 +30,11 @@ function mountTabSet(list,{onSelect=()=>{}}={}){
     if(index<0||index>=tabs.length)return false;
     const changed=active!==index;if(changed)cancelEnter();
     tabs.forEach((tab,i)=>{const selected=i===index;tab.classList.toggle('on',selected);tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;tab.removeAttribute('aria-current');panels[i].hidden=!selected});
-    active=index;if(changed&&animate)reveal(panels[index]);
+    active=index;
     if(focus)tabs[index].focus({preventScroll:true});
     if(changed&&notify)onSelect(panels[index]);
+    // The page takes its place first: the entering panel is shifted while it animates.
+    if(changed&&animate)reveal(panels[index]);
     return true;
   }
   const click=event=>{const tab=event.target.closest('[role="tab"]');if(!tabs.includes(tab)||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();select(tabs.indexOf(tab));};
@@ -48,12 +50,15 @@ export function mountEditorNavigation({state}){
   const list=$('#step-nav'),shell=$('#editor-navigation'),introList=$('#intro-tabs');
   const footer=document.createElement('div');footer.className='editor-panel-navigation';
   footer.innerHTML='<button type="button" class="gh" id="editor-section-back"></button><span id="editor-section-status"></span><button type="button" class="gh" id="editor-section-next"></button>';
-  $('#form-col').append(footer);
+  $('#editor-history').before(footer);
   const titles=[['Повод','Мереке'],['Дизайн','Дизайн'],['Данные','Мәліметтер'],['Фото и стиль','Фото және стиль'],['Анимация','Анимация'],['Музыка','Музыка'],['Гостям','Қонақтарға'],['Программа','Бағдарлама']];
   const introTitles=[['Открытие','Ашылу'],['Фото заставки','Мұқаба фотосы'],['Атмосфера','Атмосфера'],['Фотоистория','Фотооқиға'],['Видео','Бейне']];
   let restoring=false,guided=false;
   function remember(id){if(restoring||location.hash==='#'+id)return;const url=new URL(location.href);url.hash=id;history.pushState(null,'',url)}
-  function align(){if(shell.getBoundingClientRect().top<0)shell.scrollIntoView({block:'start',behavior:'auto'})}
+  // The tabs stay at the top of the screen, so a section has to begin right below them.
+  function align(){const panel=main.panels[main.index];if(panel.getBoundingClientRect().top<Math.max(0,shell.getBoundingClientRect().bottom))panel.scrollIntoView({block:'start',behavior:'instant'})}
+  const measure=()=>shell.parentElement.style.setProperty('--editor-nav',(getComputedStyle(shell).position==='sticky'?shell.offsetHeight:0)+'px');
+  const shellSize=new ResizeObserver(measure);shellSize.observe(shell);
   function editor(){if($('#form-col').classList.contains('mob-hidden'))$('#mt-edit').click()}
   const main=mountTabSet(list,{onSelect:panel=>{intro.cancel();editor();remember(panel.id);translate();align();document.dispatchEvent(new CustomEvent('shq:sectionchange',{detail:{id:panel.id}}))}});
   const intro=mountTabSet(introList,{onSelect:panel=>{remember(panel.id)}});
@@ -67,7 +72,7 @@ export function mountEditorNavigation({state}){
     restoring=wasRestoring;if(record)remember(child?.id||section.id);
     if(scroll)align();return true;
   }
-  function fromUrl(event){let id;try{id=decodeURIComponent(location.hash.slice(1))}catch{return}open(id||main.panels[0].id,{record:false,animate:!!event})}
+  function fromUrl(event){let id;try{id=decodeURIComponent(location.hash.slice(1))}catch{return}open(id||'sec-dsg',{record:false,animate:!!event})}
   function translate(){
     main.tabs.forEach((tab,index)=>{const number=tab.querySelector('span');tab.replaceChildren(number,document.createTextNode(t(...titles[index])))});
     intro.tabs.forEach((tab,index)=>tab.textContent=t(...introTitles[index]));
@@ -78,9 +83,11 @@ export function mountEditorNavigation({state}){
     footer.hidden=guided;
   }
   $('#editor-section-back').onclick=()=>open(main.panels[main.index-1],{focus:true,scroll:true});
-  $('#editor-section-next').onclick=()=>{if(main.index<main.tabs.length-1)open(main.panels[main.index+1],{focus:true,scroll:true});else{$('#check-invitation').click();$('.assistant-panel').scrollIntoView({block:'start',behavior:'auto'})}};
+  $('#editor-section-next').onclick=()=>{if(main.index<main.tabs.length-1)open(main.panels[main.index+1],{focus:true,scroll:true});else{$('#check-invitation').click();$('.assistant-panel').scrollIntoView({block:'start',behavior:'instant'})}};
   const skip=event=>{event.preventDefault();open(main.panels[main.index],{focus:true,scroll:true});main.panels[main.index].focus({preventScroll:true})};
+  // The current tab also leads back from the phone preview.
+  const back=event=>{if(event.defaultPrevented)editor()};list.addEventListener('click',back);
   $('.skip-editor').addEventListener('click',skip);window.addEventListener('hashchange',fromUrl);window.addEventListener('popstate',fromUrl);
   fromUrl();translate();
-  return {open,translate,get ids(){return main.panels.map(panel=>panel.id)},get activeId(){return main.panels[main.index].id},setGuided(value){guided=value;translate()},destroy(){main.destroy();intro.destroy();footer.remove();window.removeEventListener('hashchange',fromUrl);window.removeEventListener('popstate',fromUrl);$('.skip-editor').removeEventListener('click',skip)}};
+  return {open,align,translate,get ids(){return main.panels.map(panel=>panel.id)},get activeId(){return main.panels[main.index].id},setGuided(value){guided=value;translate()},destroy(){shellSize.disconnect();list.removeEventListener('click',back);main.destroy();intro.destroy();footer.remove();window.removeEventListener('hashchange',fromUrl);window.removeEventListener('popstate',fromUrl);$('.skip-editor').removeEventListener('click',skip)}};
 }

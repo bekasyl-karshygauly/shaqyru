@@ -5,4 +5,4 @@ export const draftKey=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(val
 export const readDraft=key=>run('readonly',s=>s.get(key));
 export const listDrafts=()=>run('readonly',s=>s.getAll());
 export const saveDraft=(key,data)=>run('readwrite',s=>s.put({key,data:{...data,_localKey:key},updated:Date.now()}));
-export function copyDraft(data){const {id,tok,paid,paidTier,_dirty,_serverVersion,_localKey,closed,closeAt,...rest}=data;return {...rest,names:(data.names?data.names+' — копия':'Новое приглашение').slice(0,80),paid:0,closed:false,closeAt:'',_dirty:true}}
+export function copyDraft(data){const {id,tok,paid,paidTier,_dirty,_serverVersion,_localKey,_ordered,closed,closeAt,...rest}=data;return {...rest,names:(data.names?data.names+' — копия':'Новое приглашение').slice(0,80),paid:0,closed:false,closeAt:'',_dirty:true}}

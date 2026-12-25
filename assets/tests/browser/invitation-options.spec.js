@@ -3,9 +3,9 @@ test.beforeEach(async({page,context})=>{test.setTimeout(45000);await context.rou
 test('compare A/B persists photos and animation, applies only styling and restores focus',async({page})=>{
   await page.goto('/create?lang=ru');await expect(page.locator('#app')).not.toHaveAttribute('inert');
   await page.locator('#intro-upload').setInputFiles('public/covers/wedding.jpg');await expect(page.locator('.intro-feedback')).toContainText('добавлено');
-  await page.locator('#compare-save').click();await expect(page.locator('.compare-tools [role=status]')).toContainText('Вариант A сохранён');
-  const original=await page.locator('#cac').inputValue();await page.locator('#cac').fill('#126688');await page.locator('#names').fill('Новый текст сохраняется');await page.locator('#animg [data-a="mosaic"]').click();
-  await page.reload();await page.locator('#compare-open').click();await expect(page.locator('.compare-dialog')).toBeVisible();
+  await page.locator('#design-tools-toggle').click();await page.locator('#compare-save').click();await expect(page.locator('.compare-tools [role=status]')).toContainText('Вариант A сохранён');
+  await page.locator('#tab-sec-style').click();const original=await page.locator('#cac').inputValue();await page.locator('#cac').fill('#126688');await page.locator('#tab-sec-data').click();await page.locator('#names').fill('Новый текст сохраняется');await page.locator('#tab-sec-anim').click();await page.locator('#animg [data-a="mosaic"]').click();await page.keyboard.press('Escape');await expect(page.locator('dialog.intro')).toHaveCount(0);
+  await page.locator('#tab-sec-dsg').click();await page.reload();await page.locator('#design-tools-toggle').click();await page.locator('#compare-open').click();await expect(page.locator('.compare-dialog')).toBeVisible();
   const frames=page.locator('.compare-frame');await expect(frames).toHaveCount(2);
   await expect(page.frameLocator('.compare-frame').first().locator('.nm')).toContainText('Новый текст сохраняется');
   await expect(page.locator('.compare-actions button').filter({hasText:'Показать открытие'}).first()).toBeEnabled();
@@ -15,8 +15,8 @@ test('compare A/B persists photos and animation, applies only styling and restor
   await page.setViewportSize({width:320,height:800});await page.locator('#compare-open').click();expect(await page.locator('.compare-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);await page.keyboard.press('Escape');await expect(page.locator('.compare-dialog')).not.toBeVisible();
 });
 test('author enables both languages and preview switches text without changing design',async({page})=>{
-  await page.goto('/create?lang=ru');await page.locator('.language-editor summary').click();await page.locator('#guest-bilingual').check();await page.locator('#translation-text').fill('Қош келдіңіз, достар!');
-  await page.locator('#names').fill('Айгерім & Арман');await page.reload();await page.locator('.language-editor summary').click();await expect(page.locator('#translation-text')).toHaveValue('Қош келдіңіз, достар!');
+  await page.goto('/create?lang=ru');await page.locator('#tab-sec-ev').click();await page.locator('.language-editor summary').click();await page.locator('#guest-bilingual').check();await page.locator('#translation-text').fill('Қош келдіңіз, достар!');
+  await page.locator('#tab-sec-data').click();await page.locator('#names').fill('Айгерім & Арман');await page.locator('#tab-sec-ev').click();await page.reload();await page.locator('.language-editor summary').click();await expect(page.locator('#translation-text')).toHaveValue('Қош келдіңіз, достар!');
   const popup=page.waitForEvent('popup');await page.setViewportSize({width:1200,height:900});await page.locator('#pvw').click();const guest=await popup;await guest.getByRole('link',{name:'Қазақша',exact:true}).click();await expect(guest.locator('html')).toHaveAttribute('lang','kk');await expect(guest.locator('.cw')).toContainText('Қош келдіңіз, достар!');await expect(guest.locator('.cw')).toContainText('Айгерім & Арман');await guest.getByRole('link',{name:'Русский',exact:true}).click();await expect(guest.locator('html')).toHaveAttribute('lang','ru');await guest.close();
 });
 test('guest language switch keeps unsubmitted RSVP; QR prints only the personal guest link',async({page})=>{

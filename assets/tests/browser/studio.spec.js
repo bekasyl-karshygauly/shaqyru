@@ -34,7 +34,7 @@ test('Mobile menu supports keyboard and Escape and FAQ expands',async({page})=>{
 });
 
 test('Template search composes with categories and recovers from no results',async({page})=>{
-  await page.goto('/create');await page.locator('#top-lang [data-l=ru]').click();const search=page.locator('#template-search');await search.fill('zzzz');await expect(page.locator('.template-empty')).toBeVisible();await expect(page.locator('#gal .g:visible')).toHaveCount(0);
+  await page.goto('/create');await page.locator('#top-lang [data-l=ru]').click();await page.locator('#design-tools-toggle').click();const search=page.locator('#template-search');await search.fill('zzzz');await expect(page.locator('.template-empty')).toBeVisible();await expect(page.locator('#gal .g:visible')).toHaveCount(0);
   await page.locator('#fl [data-f="классика"]').click();await expect(page.locator('#gal .g:visible')).toHaveCount(0);await search.fill('');await expect(page.locator('.template-empty')).toBeHidden();expect(await page.locator('#gal .g:visible').count()).toBeGreaterThan(0);await page.locator('#fl [data-f="все"]').click();await expect(page.locator('#gal .g:visible')).toHaveCount(30);
 });
 

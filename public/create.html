@@ -13,7 +13,7 @@
 <div id="app" class="w" inert aria-busy="true">
 <header class="app-header"><a class="brand" href="/" aria-label="Шақыру — главная"><span class="brand-flower" aria-hidden="true">✽</span>Шақыру</a><nav class="editor-site-nav" aria-label="Навигация"><a href="/">Главная</a><a href="/library.html" id="library-link">Мои приглашения</a><a href="/create" aria-current="page">Создать приглашение</a></nav><div class="header-right"><div class="lang-pills" id="top-lang"><button class="top-pill" data-l="kz" type="button">ҚАЗ</button><button class="top-pill" data-l="ru" type="button">РУС</button></div></div></header>
 <section class="editor-intro"><div><a class="editor-breadcrumb" href="/">← На главную</a><h1 data-copy="editorTitle">Здесь начинается ваш праздник</h1><p data-copy="editorIntro">Выберите дизайн, добавьте детали — и приглашение оживёт.</p></div><span class="save-status" id="save-status" role="status">Черновик в браузере</span></section>
-<section id="editor-delivery-panel" aria-label="Готовность приглашения"></section><section id="editor-history" aria-label="История / Тарих"></section><div class="editor-navigation" id="editor-navigation"><nav class="step-nav" id="step-nav">
+<div class="editor-navigation" id="editor-navigation"><nav class="step-nav" id="step-nav">
 <a class="step-pill on" href="#sec-ev"><span>1</span>Повод</a>
 <a class="step-pill" href="#sec-dsg"><span>2</span>Дизайн</a>
 <a class="step-pill" href="#sec-data"><span>3</span>Данные</a>
@@ -31,7 +31,9 @@
 <div id="edit-conflict" class="conflict-banner" role="alert" hidden><p>Приглашение изменилось в другой вкладке. Ваши правки сохранены в браузере.</p><div class="row"><button type="button" class="gh" id="download-draft">Скачать мой черновик</button><button type="button" class="gh" id="reload-server">Загрузить актуальную версию</button></div></div>
 <div class="lay"><div class="form-col" id="form-col">
 <div class="sec" id="sec-ev"><div class="sec-hdr"><h3>1. Повод и язык</h3><span class="sec-badge-hint">11 мероприятий</span></div><div class="row" id="ev"></div><div class="row" style="margin-top:10px;align-items:center" id="lg"><button class="ch lg-chip" data-l="kz" type="button"><span class="lg-badge">🇰🇿</span><span>ҚАЗ</span></button><button class="ch lg-chip" data-l="ru" type="button"><span class="lg-badge">🌐</span><span>РУС</span></button><span class="mu" style="align-self:center;font-size:13px">язык текста</span></div></div>
-<div class="sec" id="sec-dsg"><div class="sec-hdr"><h3>2. Дизайн приглашения</h3><span class="sec-badge-hint">30 стилей</span></div><div class="row" id="fl" style="margin-bottom:12px"></div><div class="gal" id="gal"></div></div>
+<div class="sec" id="sec-dsg"><div class="sec-hdr"><h3>2. Дизайн приглашения</h3><span class="sec-badge-hint">30 стилей</span><button class="gh" id="design-tools-toggle" type="button" aria-expanded="false" aria-controls="design-tools"></button></div>
+<div id="design-tools" hidden><div id="design-comparison"></div></div>
+<div class="design-filters"><label for="template-occasion"></label><select id="template-occasion"></select><div class="row" id="fl"></div></div><div class="gal" id="gal"></div></div>
 <div class="sec" id="sec-data"><div class="sec-hdr"><h3>3. Данные тоя</h3><span class="sec-badge-hint">Заполните поля</span></div><div class="f">
 <div class="full"><label for="names">Имена (пара или именинник)</label><input type="text" id="names" maxlength="80" placeholder="Арман & Айгерім"></div>
 <div class="full"><label for="hosts">Организаторы (той иелері)</label><input type="text" id="hosts" maxlength="100" placeholder="Ахметовтер әулеті"></div>
@@ -111,13 +113,15 @@
 <div class="f"><div class="full"><label for="sch" class="sr-only">Программа мероприятия</label><textarea id="sch" maxlength="1200" placeholder="16:00 Сбор гостей&#10;17:00 Беташар&#10;18:00 Банкет"></textarea></div></div>
 <p class="mu" style="margin:8px 0 0">Гости увидят интерактивную программу дня на странице приглашения.</p>
 </div>
+<section id="editor-history" aria-label="История / Тарих"></section>
 </div><div class="pvw" id="pvw-col"><div class="cw pr" id="pv"></div><button class="gh" id="ip" type="button" style="margin-top:12px;width:100%">▶ Показать открытие приглашения</button><button class="gh mob-back-btn" id="mob-back" type="button" style="margin-top:8px;width:100%">✏️ Вернуться к настройкам</button><button class="gh mob-back-btn" id="mob-full" type="button" style="margin-top:8px;width:100%">🔗 Открыть как видит гость</button></div></div>
+<section id="editor-delivery-panel" aria-label="Готовность приглашения"></section>
 <section data-support-contacts></section>
+<p class="data-link"><a href="/privacy" target="_blank" rel="noopener">Как хранятся данные</a></p>
 <div class="bar"><div><b id="pr"></b><span class="mu" id="tn"></span></div><div class="row" id="act"></div></div>
 </div>
 <p id="payment-status" role="status" style="padding:12px 16px;max-width:1100px;margin:auto"></p>
 <dialog id="gd">
-<p class="data-link"><a href="/privacy" target="_blank" rel="noopener">Как хранятся данные</a></p>
 <h3>Гости и ответы</h3>
 <div class="full"><label for="guest-public-address" id="guest-public-label">Адрес приглашения</label><input id="guest-public-address" type="url" readonly style="width:100%"><p id="guest-link-note">Красивый адрес формируется по именам. Старые ссылки тоже продолжают работать.</p></div>
 <div class="gst-stats" id="gs0"></div>
@@ -166,12 +170,15 @@ let libraryKey=draftKey(S?._localKey);let librarySave=Promise.resolve();
 const ownerRestoreId=new URLSearchParams(location.hash.slice(1)).get('id')||new URLSearchParams(location.search).get('id');
 if(ownerRestoreId&&ownerRestoreId!==S?.id){if(S)await saveDraft(libraryKey,S);libraryKey=draftKey()}
 let orderState=null,orderPanel,deliveryPanel,deliveryPath=null,publicationError='',publicationVerified=false;
+const orderedBefore=!!(S?.id&&S._ordered&&(!ownerRestoreId||ownerRestoreId===S.id));
 const hadDraft=!!S,savedDirty=S?._dirty,savedVersion=S?._serverVersion;S=normalizeState(S||{});S.paid=0;S._dirty=savedDirty===undefined?Boolean(S.id):!!savedDirty;
 const requestedLang=new URLSearchParams(location.search).get('lang');if(requestedLang==='ru'||requestedLang==='kz'){if(S.lang!==requestedLang&&!S.te)S.text=EV[S.ev][requestedLang==='kz'?3:4];S.lang=requestedLang}
 let cloudTimer,cloudJob=Promise.resolve(),revision=0,cloudReady=false,serverVersion=savedVersion||null,conflicted=false;
 const setSaveStatus=(message,error=false)=>{const el=document.querySelector("#save-status");if(el){el.textContent=message;el.classList.add("show");el.style.color=error?"#dc2626":"";translateEditor(S.lang)}};
 let languageEditor=null,comparison=null,livePreview=null,accountSync=null,editHistory=null,videoExport=null,collaborationPanel=null;
-const sv=()=>{livePreview?.update();accountSync?.update();try{const snapshot={...S,_serverVersion:serverVersion,_localKey:libraryKey};localStorage.setItem("shq",JSON.stringify(snapshot));librarySave=saveDraft(libraryKey,snapshot);librarySave.catch(()=>setSaveStatus("Не удалось обновить список приглашений. Текущий черновик сохранён в браузере.",true));return true}catch(e){setSaveStatus("Не удалось сохранить черновик в браузере",true);return false}};
+// Until the server answers, the last known state decides where the order card stands.
+const ordered=()=>cloudReady||publicationVerified?!!(S.paid||orderState):orderedBefore;
+const sv=()=>{livePreview?.update();accountSync?.update();try{const snapshot={...S,_serverVersion:serverVersion,_localKey:libraryKey,_ordered:ordered()};localStorage.setItem("shq",JSON.stringify(snapshot));librarySave=saveDraft(libraryKey,snapshot);librarySave.catch(()=>setSaveStatus("Не удалось обновить список приглашений. Текущий черновик сохранён в браузере.",true));return true}catch(e){setSaveStatus("Не удалось сохранить черновик в браузере",true);return false}};
 document.querySelector("#library-link").onclick=async e=>{e.preventDefault();if(!sv())return;try{await librarySave;await accountSync?.flush();location.assign("/library.html")}catch{setSaveStatus("Не удалось сохранить приглашение в список",true)}};
 const ownerHeaders=()=>({"x-owner-token":S.tok||""});
 init();
@@ -189,7 +196,8 @@ const tx=()=>EV[S.ev][S.lang=="kz"?3:4];
 let galleryKey="";
 const tierLabel=tier=>S.lang==="kz"?["","Базалық","Стандарт","Премиум","Люкс"][tier]:TN[tier];
 function gal(){const key=JSON.stringify([flt,S.ev,S.lang,S.names,S.text,S.date,S.time,S.place,S.addr,S.hosts,S.cover]);if(key===galleryKey){$("#gal").querySelectorAll("button[data-i]").forEach(b=>b.classList.toggle("on",+b.dataset.i===S.dsg));return}galleryKey=key;$("#gal").innerHTML=DG.map((d,i)=>flt!="все"&&d[1]!=flt?"":`<button class="g${i==S.dsg?" on":""}" data-i="${i}" type="button"><div class="cw">${card({...S,dsg:i,c:{},font:"",photo:"",cover:S.cover==="none"?"none":(S.cover||getDefCover(S.ev,i)),frame:"thin"},{free:1,nofx:1,defCover:1,thumbnail:true})}</div><b>${d[0]}</b><span>${tierLabel(d[2])} · ${rub(PR[d[2]])}</span></button>`).join("")}
-function pv(anim){const el=$("#pv");el.innerHTML=card(S);deliveryPanel?.update({published:!!S.paid,checking:!!S.id&&!cloudReady&&!publicationVerified,error:publicationError,order:orderState,id:S.id,path:deliveryPath,names:S.names,data:S,dirty:!!S._dirty,lang:S.lang});if(anim==2)playIn(el,S);else if(anim){el.classList.remove("pop");void el.offsetWidth;el.classList.add("pop")}
+function placeDelivery(){const panel=$('#editor-delivery-panel'),target=ordered()?$('#editor-navigation'):$('#app>[data-support-contacts]');if(panel.nextElementSibling!==target)target.before(panel)}
+function pv(anim){const el=$("#pv");el.innerHTML=card(S);placeDelivery();deliveryPanel?.update({published:!!S.paid,checking:!!S.id&&!cloudReady&&!publicationVerified,error:publicationError,order:orderState,id:S.id,path:deliveryPath,names:S.names,data:S,dirty:!!S._dirty,lang:S.lang});if(anim==2)playIn(el,S);else if(anim){el.classList.remove("pop");void el.offsetWidth;el.classList.add("pop")}
 const d=DG[S.dsg];$("#pr").textContent=rub(PR[d[2]]);$("#tn").textContent=tierLabel(d[2])+" · "+d[0];
 $("#act").innerHTML='<button class="gh" id="pvw" type="button">Предпросмотр</button>'+(S.paid?'<button class="go" id="gs" type="button">Гости и ссылки</button>':'<button class="go" id="buy" type="button">Согласовать заказ</button>');if(S.paid&&orderState){const b=document.createElement('button');b.className='gh';b.id='manage-order';b.type='button';b.textContent=S.lang==='kz'?'Тапсырыс және пікір':'Заказ и отзыв';$('#act').append(b)}if($("#buy"))$("#buy").textContent=S.lang==="kz"?(orderState?"Өтінім жіберілді":"Тапсырысты келісу"):(orderState?"Заявка отправлена":"Согласовать заказ");translateEditor(S.lang)}
 function covGal(){const curCov=S.cover==="none"?"none":(S.cover||getDefCover(S.ev,S.dsg)),isNone=curCov==="none";
@@ -456,9 +464,14 @@ $("#gl").onclick=async e=>{const qr=e.target.closest(".qr");if(qr){openPrintQr(q
 $("#ga").onclick=async()=>{try{await api("POST",`/api/inv/${S.id}/guests`,{names:$("#gn").value.split("\n")});$("#gn").value="";loadG()}catch(e){alert(e.message)}};
 $("#gx").onclick=()=>$("#gd").close();
 $("#ip").onclick=()=>showIntro(S,null,{manual:true});
+let editorScroll=0;
 function setMobTab(t){
-if(t=="prev"){$("#mt-prev")?.classList.add("on");$("#mt-edit")?.classList.remove("on");$("#pvw-col")?.classList.add("mob-active");$("#form-col")?.classList.add("mob-hidden");$("#mob-tabs")?.scrollIntoView({block:"start",behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
-else{$("#mt-edit")?.classList.add("on");$("#mt-prev")?.classList.remove("on");$("#pvw-col")?.classList.remove("mob-active");$("#form-col")?.classList.remove("mob-hidden")}
+  const form=$("#form-col"),column=$("#pvw-col"),preview=t==="prev",switched=form.classList.contains("mob-hidden")!==preview;
+  if(preview&&switched)editorScroll=scrollY;
+  $("#mt-prev").classList.toggle("on",preview);$("#mt-edit").classList.toggle("on",!preview);
+  column.classList.toggle("mob-active",preview);form.classList.toggle("mob-hidden",preview);
+  if(preview)column.scrollIntoView({block:"start",behavior:"instant"});
+  else if(switched)scrollTo({top:editorScroll,behavior:"instant"});
 }
 $("#mt-edit").onclick=()=>setMobTab("edit");
 $("#mt-prev").onclick=()=>setMobTab("prev");
@@ -491,7 +504,7 @@ accountSync=mountAutoSync(document.querySelector('.editor-intro'),{key:libraryKe
 livePreview=mountLivePreview($('#pvw-col'),{state:()=>S});
 deliveryPanel=mountInvitationDelivery($('#editor-delivery-panel'),{onRefresh:()=>orderPanel.refresh(),onOrder:()=>orderPanel.open()});
 languageEditor=mountLanguageEditor($('#sec-ev'),{state:()=>S,onChange:showSaveIndicator});
-comparison=mountComparison($('#sec-dsg'),{key:libraryKey,state:()=>S,apply:data=>{Object.assign(S,data);introPhotoEditor?.update();all();showSaveIndicator()}});
+comparison=mountComparison($('#design-comparison'),{key:libraryKey,state:()=>S,apply:data=>{Object.assign(S,data);introPhotoEditor?.update();all();showSaveIndicator()}});
 detailsEditor=mountDetailsEditor($('#guest-details-editor'),{state:()=>S,onChange:showSaveIndicator});
 collaborationPanel=mountCollaboration($('#collaboration-owner'),{state:()=>S,request:api,save:saveSrv,version:()=>serverVersion,onVersion:v=>{serverVersion=v;sv()}});
 videoExport=mountVideoExport($('#video-export'),{state:()=>S});

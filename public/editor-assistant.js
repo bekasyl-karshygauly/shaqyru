@@ -19,7 +19,7 @@ export function checkInvitation(s,{suggestions=false,now=new Date()}={}){
 export function mountEditorAssistant({state,applyPhoto,navigation}){
   const $=s=>document.querySelector(s),t=(ru,kz)=>state().lang==='kz'?kz:ru;
   const panel=document.createElement('section');panel.className='assistant-panel';panel.innerHTML='<div class="row"><button type="button" class="gh" id="wizard-toggle"></button><button type="button" class="gh" id="check-invitation"></button></div><div id="wizard-controls" hidden><p id="wizard-progress" role="status"></p><div class="row"><button type="button" class="gh" id="wizard-back"></button><button type="button" class="go" id="wizard-next"></button></div></div><div id="invitation-check" role="status" hidden></div>';
-  $('#editor-navigation').before(panel);
+  $('#editor-history').before(panel);
   const sections=navigation.ids;
   let enabled=false,step=0,rendering=false;
   function review(){const box=$('#invitation-check');box.hidden=false;box.replaceChildren();const issues=checkInvitation(state(),{suggestions:true}),heading=document.createElement('p');heading.textContent=issues.length?t('Перед отправкой проверьте:','Жіберер алдында тексеріңіз:'):t('Основные данные заполнены. Откройте предпросмотр и проверьте текст.','Негізгі деректер толтырылған. Алдын ала көріп, мәтінді тексеріңіз.');box.append(heading);
@@ -36,7 +36,9 @@ export function mountEditorAssistant({state,applyPhoto,navigation}){
     if(enabled&&step===sections.length)review();else if(enabled)$('#invitation-check').hidden=true;
     rendering=false;
   }
-  $('#wizard-toggle').onclick=()=>{enabled=!enabled;if(enabled)step=0;$('#mt-edit').click();render()};$('#wizard-back').onclick=()=>{step--;render()};$('#wizard-next').onclick=()=>{step=step===sections.length?2:step+1;render();panel.scrollIntoView({block:'start'})};$('#check-invitation').onclick=review;
+  // A step starts at the top of its section; the last one is the check in this panel.
+  const go=()=>{render();if(step===sections.length)panel.scrollIntoView({block:'start',behavior:'instant'});else navigation.align()};
+  $('#wizard-toggle').onclick=()=>{enabled=!enabled;if(enabled)step=0;$('#mt-edit').click();go()};$('#wizard-back').onclick=()=>{step--;go()};$('#wizard-next').onclick=()=>{step=step===sections.length?2:step+1;go()};$('#check-invitation').onclick=review;
   document.addEventListener('shq:sectionchange',event=>{if(!enabled||rendering)return;step=sections.indexOf(event.detail.id);render(false)});
   document.addEventListener('shq:changed',()=>{if(!$('#invitation-check').hidden)review()});
   $('#form-col').addEventListener('input',()=>{if(!$('#invitation-check').hidden)review()});

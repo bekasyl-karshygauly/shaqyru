@@ -50,7 +50,7 @@ test('uploads accept only real photos and music of the owner',async()=>{
 test('the editor sends photos as files and keeps undo history',async({page})=>{
   const saved=[];page.on('request',r=>{if(r.method()!=='GET'&&/\/api\/inv/.test(r.url()))saved.push(r.postData()||'')});
   await page.goto('/create?lang=ru');await page.getByRole('tab').nth(3).click();await page.locator('#photo').setInputFiles('public/covers/wedding.jpg');await page.locator('#photo-apply').click();await expect(page.locator('#photo-feedback')).toContainText('Фото добавлено');
-  await page.locator('#buy').evaluate(b=>b.click());await page.locator('#order-name').fill('Клиент');await page.locator('#order-email').fill('client@example.com');await page.locator('#order-submit').click();await expect(page.locator('#client-workflow-status')).toContainText('Новая заявка');
+  await page.locator('#buy').click();await page.locator('#order-name').fill('Клиент');await page.locator('#order-email').fill('client@example.com');await page.locator('#order-submit').click();await expect(page.locator('#client-workflow-status')).toContainText('Новая заявка');
   const photo=await page.evaluate(()=>JSON.parse(localStorage.getItem('shq')).photo);expect(photo).toMatch(/^\/uploads\/[a-f0-9]{64}\.jpg$/);expect(saved.length).toBeGreaterThan(0);expect(saved.join()).not.toContain('data:image');
   await page.keyboard.press('Escape');await page.reload();await expect(page.locator('#history-undo')).toBeEnabled();await expect(page.locator(`img[src="${photo}"]`).first()).toBeAttached();
 });
