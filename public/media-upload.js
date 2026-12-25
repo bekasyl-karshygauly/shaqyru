@@ -28,3 +28,14 @@ export async function uploadPhotos(state){
   if(!photos.length||!await uploadsReady())return new Map();
   return new Map(await Promise.all(photos.map(async photo=>[photo,await uploadFile(blobFrom(photo))])));
 }
+// Вместе с приглашением сервер удаляет его фото и музыку, а черновик или копия
+// в браузере ещё хранит их адреса. Из-за кеша клиент видел бы фото, а гости — нет.
+export async function dropDeletedFiles(state){
+  const story=()=>Array.isArray(state.story)?state.story:[];
+  const files=[...new Set([state.photo,state.introPhoto,state.mus,...story().map(p=>p?.src)].filter(v=>typeof v==='string'&&v.startsWith('/uploads/')))];
+  const gone=await Promise.all(files.map(url=>fetch(url,{method:'HEAD',cache:'no-store'}).then(r=>r.status===404,()=>false)));
+  const deleted=new Set(files.filter((_,n)=>gone[n]));if(!deleted.size)return false;
+  for(const key of ['photo','introPhoto','mus'])if(deleted.has(state[key]))state[key]='';
+  if(!state.mus)state.musTitle='';
+  state.story=story().filter(p=>!deleted.has(p?.src));return true;
+}

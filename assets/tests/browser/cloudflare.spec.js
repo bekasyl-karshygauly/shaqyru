@@ -136,6 +136,36 @@ test('the organizer deletes a published invitation in the cabinet',async({page})
   await gone(photo,p.guestPath,'/i/'+i.id);expect(await sql('SELECT inv FROM shq_guests')).toEqual([]);
 });
 
+test('the client learns that the invitation is gone and continues with the draft',async({page})=>{
+  const song=wav(),i=await create({photo:await store(),story:[{src:await store()}],place:'Сад торжеств'}),{url:mus}=await json(await upload(song,'audio/wav',{query:'?inv='+i.id,headers:i.headers}));
+  const p=await publish(i),opened=await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers})),draft=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('shq')));
+  await page.route(/fonts\./,route=>route.abort());await page.goto('/privacy');
+  await page.evaluate(state=>localStorage.setItem('shq',JSON.stringify(state)),{...opened.data,mus,musTitle:'song',id:i.id,tok:i.tok,_dirty:false,_serverVersion:p.version});
+  await page.goto('/create');await expect(page.locator('#save-status')).toContainText('Сохранено на сервере');await expect(page.locator('#invitation-missing')).toBeHidden();
+  await json(await remove(i,p.version));
+
+  // Открытый редактор узнаёт об этом при первом же сохранении, правка остаётся в браузере.
+  await page.getByRole('tab',{name:/Данные/}).click();await page.locator('#names').fill('Асель & Данияр');
+  const notice=page.locator('#invitation-missing');await expect(notice).toBeVisible();await expect(page.locator('#save-status')).toContainText('Приглашения больше нет на сервере');await expect(page.locator('#editor-delivery-panel')).toBeHidden();
+  await page.reload();await expect(notice).toBeVisible();await expect(page.locator('#editor-delivery-panel')).toBeHidden();expect(await draft()).toMatchObject({id:i.id,names:'Асель & Данияр'});
+  await page.locator('#top-lang [data-l=kz]').click();await expect(notice).toContainText('Бұл шақыру серверде енді жоқ');await page.locator('#top-lang [data-l=ru]').click();
+
+  await page.locator('#restart-draft').click();await expect(page.locator('#files-missing')).toBeVisible();await expect(notice).toBeHidden();
+  const fresh=await draft();expect(fresh).toMatchObject({names:'Асель & Данияр',place:'Сад торжеств',photo:'',story:[],mus:'',musTitle:''});expect(fresh.id).toBeUndefined();expect(fresh.tok).toBeUndefined();
+  await page.locator('#files-missing-close').click();await expect(page.locator('#files-missing')).toBeHidden();
+  await page.locator('#buy').click();await page.locator('#order-name').fill('Клиент');await page.locator('#order-email').fill('client@example.com');await page.locator('#order-submit').click();await expect(page.locator('#client-workflow-status')).toContainText('Новая заявка');
+  const sent=await draft();expect(sent.id).toMatch(/^[a-f0-9]{32}$/);expect(sent.id).not.toBe(i.id);expect((await sql('SELECT id FROM shq_invitations'))).toEqual([{id:sent.id}]);
+  // В списке клиента одно приглашение, а не старое вместе с новым.
+  await page.goto('/library.html');await expect(page.locator('.draft-item')).toHaveCount(1);await expect(page.locator('.draft-item h2')).toHaveText('Асель & Данияр');
+});
+
+test('a copy kept in the browser does not reuse deleted files but keeps shared ones',async({page})=>{
+  const [lost,kept]=await Promise.all([store(),store()]),i=await create({photo:lost,introPhoto:kept}),p=await publish(i);await create({photo:kept});await json(await remove(i,p.version));
+  await page.route(/fonts\./,route=>route.abort());await page.goto('/privacy');await page.evaluate(state=>localStorage.setItem('shq',JSON.stringify(state)),{names:'Копия',lang:'ru',dsg:0,photo:lost,introPhoto:kept,_dirty:true});
+  await page.goto('/create');await expect(page.locator('#files-missing')).toBeVisible();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('shq')))).toMatchObject({names:'Копия',photo:'',introPhoto:kept});
+});
+
 test('a deleted photo can be uploaded again and saving races with deletion have one winner',async()=>{
   const photo=jpeg(3000),{url}=await json(await upload(photo,'image/jpeg')),i=await create({photo:url}),p=await publish(i);
   const [saved,removed]=await Promise.all([request.put('/api/inv/'+i.id,{headers:i.headers,data:{version:p.version,data:{names:'Правка',photo:url}}}),remove(i,p.version)]);

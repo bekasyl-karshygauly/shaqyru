@@ -29,6 +29,8 @@
 </div>
 </div>
 <div id="edit-conflict" class="conflict-banner" role="alert" hidden><p>Приглашение изменилось в другой вкладке. Ваши правки сохранены в браузере.</p><div class="row"><button type="button" class="gh" id="download-draft">Скачать мой черновик</button><button type="button" class="gh" id="reload-server">Загрузить актуальную версию</button></div></div>
+<div id="invitation-missing" class="conflict-banner" role="alert" hidden><p>Этого приглашения больше нет на сервере, гостевая ссылка не открывается. Из этого черновика можно создать новое приглашение.</p><div class="row"><button type="button" class="gh" id="restart-draft">Создать новое приглашение</button></div></div>
+<div id="files-missing" class="conflict-banner" role="alert" hidden><p>Фото или музыки из этого черновика больше нет на сервере. Добавьте их ещё раз.</p><div class="row"><button type="button" class="gh" id="files-missing-close">Понятно</button></div></div>
 <div class="lay"><div class="form-col" id="form-col">
 <div class="sec" id="sec-ev"><div class="sec-hdr"><h3>1. Повод и язык</h3><span class="sec-badge-hint">11 мероприятий</span></div><div class="row" id="ev"></div><div class="row" style="margin-top:10px;align-items:center" id="lg"><button class="ch lg-chip" data-l="kz" type="button"><span class="lg-badge">🇰🇿</span><span>ҚАЗ</span></button><button class="ch lg-chip" data-l="ru" type="button"><span class="lg-badge">🌐</span><span>РУС</span></button><span class="mu" style="align-self:center;font-size:13px">язык текста</span></div></div>
 <div class="sec" id="sec-dsg"><div class="sec-hdr"><h3>2. Дизайн приглашения</h3><span class="sec-badge-hint">30 стилей</span><button class="gh" id="design-tools-toggle" type="button" aria-expanded="false" aria-controls="design-tools"></button></div>
@@ -154,13 +156,13 @@ import {mountAutoSync} from "/account-client.js";
 import {mountLivePreview} from "/live-preview.js";
 import {mountDetailsEditor} from "/guest-extras.js";
 import {mountPresets} from "/style-presets.js";
-import {saveDraft,readDraft,draftKey} from "/draft-store.js";
+import {saveDraft,readDraft,draftKey,copyDraft} from "/draft-store.js";
 import {mountStoryEditor} from "/photo-story.js";
 import {mountSceneEditor} from "/celebration.js";
 import {mountDesignStudio} from "/studio.js";
 import {mountInvitationDelivery} from '/invitation-delivery.js';
 import {previewSnapshot} from '/order-components.js';
-import {relinkPhotos,uploadFile,uploadPhotos,uploadsReady} from '/media-upload.js';
+import {dropDeletedFiles,relinkPhotos,uploadFile,uploadPhotos,uploadsReady} from '/media-upload.js';
 globalThis.ShaqyruMedia={defaultCover,coverAsset};
 let S,flt="все";
 try{S=JSON.parse(localStorage.getItem("shq"))}catch(e){}
@@ -173,7 +175,7 @@ let orderState=null,orderPanel,deliveryPanel,deliveryPath=null,publicationError=
 const orderedBefore=!!(S?.id&&S._ordered&&(!ownerRestoreId||ownerRestoreId===S.id));
 const hadDraft=!!S,savedDirty=S?._dirty,savedVersion=S?._serverVersion;S=normalizeState(S||{});S.paid=0;S._dirty=savedDirty===undefined?Boolean(S.id):!!savedDirty;
 const requestedLang=new URLSearchParams(location.search).get('lang');if(requestedLang==='ru'||requestedLang==='kz'){if(S.lang!==requestedLang&&!S.te)S.text=EV[S.ev][requestedLang==='kz'?3:4];S.lang=requestedLang}
-let cloudTimer,cloudJob=Promise.resolve(),revision=0,cloudReady=false,serverVersion=savedVersion||null,conflicted=false;
+let cloudTimer,cloudJob=Promise.resolve(),revision=0,cloudReady=false,serverVersion=savedVersion||null,conflicted=false,missing=false;
 const setSaveStatus=(message,error=false)=>{const el=document.querySelector("#save-status");if(el){el.textContent=message;el.classList.add("show");el.style.color=error?"#dc2626":"";translateEditor(S.lang)}};
 let languageEditor=null,comparison=null,livePreview=null,accountSync=null,editHistory=null,videoExport=null,collaborationPanel=null;
 // Until the server answers, the last known state decides where the order card stands.
@@ -197,7 +199,7 @@ let galleryKey="";
 const tierLabel=tier=>S.lang==="kz"?["","Базалық","Стандарт","Премиум","Люкс"][tier]:TN[tier];
 function gal(){const key=JSON.stringify([flt,S.ev,S.lang,S.names,S.text,S.date,S.time,S.place,S.addr,S.hosts,S.cover]);if(key===galleryKey){$("#gal").querySelectorAll("button[data-i]").forEach(b=>b.classList.toggle("on",+b.dataset.i===S.dsg));return}galleryKey=key;$("#gal").innerHTML=DG.map((d,i)=>flt!="все"&&d[1]!=flt?"":`<button class="g${i==S.dsg?" on":""}" data-i="${i}" type="button"><div class="cw">${card({...S,dsg:i,c:{},font:"",photo:"",cover:S.cover==="none"?"none":(S.cover||getDefCover(S.ev,i)),frame:"thin"},{free:1,nofx:1,defCover:1,thumbnail:true})}</div><b>${d[0]}</b><span>${tierLabel(d[2])} · ${rub(PR[d[2]])}</span></button>`).join("")}
 function placeDelivery(){const panel=$('#editor-delivery-panel'),target=ordered()?$('#editor-navigation'):$('#app>[data-support-contacts]');if(panel.nextElementSibling!==target)target.before(panel)}
-function pv(anim){const el=$("#pv");el.innerHTML=card(S);placeDelivery();deliveryPanel?.update({published:!!S.paid,checking:!!S.id&&!cloudReady&&!publicationVerified,error:publicationError,order:orderState,id:S.id,path:deliveryPath,names:S.names,data:S,dirty:!!S._dirty,lang:S.lang});if(anim==2)playIn(el,S);else if(anim){el.classList.remove("pop");void el.offsetWidth;el.classList.add("pop")}
+function pv(anim){const el=$("#pv");el.innerHTML=card(S);placeDelivery();deliveryPanel?.update({published:!!S.paid,checking:!!S.id&&!cloudReady&&!publicationVerified,error:publicationError,order:orderState,id:S.id,path:deliveryPath,names:S.names,data:S,dirty:!!S._dirty,lang:S.lang});$('#editor-delivery-panel').hidden=missing;if(anim==2)playIn(el,S);else if(anim){el.classList.remove("pop");void el.offsetWidth;el.classList.add("pop")}
 const d=DG[S.dsg];$("#pr").textContent=rub(PR[d[2]]);$("#tn").textContent=tierLabel(d[2])+" · "+d[0];
 $("#act").innerHTML='<button class="gh" id="pvw" type="button">Предпросмотр</button>'+(S.paid?'<button class="go" id="gs" type="button">Гости и ссылки</button>':'<button class="go" id="buy" type="button">Согласовать заказ</button>');if(S.paid&&orderState){const b=document.createElement('button');b.className='gh';b.id='manage-order';b.type='button';b.textContent=S.lang==='kz'?'Тапсырыс және пікір':'Заказ и отзыв';$('#act').append(b)}if($("#buy"))$("#buy").textContent=S.lang==="kz"?(orderState?"Өтінім жіберілді":"Тапсырысты келісу"):(orderState?"Заявка отправлена":"Согласовать заказ");translateEditor(S.lang)}
 function covGal(){const curCov=S.cover==="none"?"none":(S.cover||getDefCover(S.ev,S.dsg)),isNone=curCov==="none";
@@ -273,10 +275,11 @@ function showSaveIndicator(){
   editHistory?.capture();videoExport?.update();document.dispatchEvent(new Event('shq:changed'));
   revision++;S._dirty=true;if(!sv())return;
   if(conflicted){setSaveStatus("Конфликт версий · черновик сохранён в браузере",true);return}
+  if(missing){setSaveStatus("Приглашения больше нет на сервере · черновик сохранён в браузере",true);return}
   if(!S.id){setSaveStatus("Черновик сохранён в браузере");return}
   setSaveStatus("Изменения в браузере · сохраняем на сервере…");
   clearTimeout(cloudTimer);
-  if(cloudReady)cloudTimer=setTimeout(()=>saveSrv().catch(e=>setSaveStatus("Ошибка сохранения: "+e.message,true)),700);
+  if(cloudReady)cloudTimer=setTimeout(()=>saveSrv().catch(saveFailed),700);
 }
 
 function all(a){
@@ -393,7 +396,7 @@ const api=async(m,u,b)=>{
   try{
     const r=await fetch(u,{method:m,headers:{"Content-Type":"application/json",...ownerHeaders()},body:b?JSON.stringify(b):undefined,signal:controller.signal});
     let j;try{j=JSON.parse(await r.text())}catch{throw Object.assign(new Error('Сервер вернул некорректный ответ. Обновите условия и проверьте статус перед повтором.'),{status:r.status})}
-    if(!r.ok){const error=new Error(j.error||'Не удалось выполнить действие. Обновите условия и повторите.');error.status=r.status;if(j.conflict)showConflict();throw error}return j;
+    if(!r.ok){const error=new Error(j.error||'Не удалось выполнить действие. Обновите условия и повторите.');error.status=r.status;if(j.conflict)showConflict();if(j.missing)showMissing();throw error}return j;
   }catch(error){if(error.status!==undefined)throw error;throw new Error(controller.signal.aborted?'Сервер не ответил за 20 секунд. Обновите условия и проверьте статус перед повтором.':'Не удалось связаться с сервером. Проверьте подключение и обновите условия.')}
   finally{clearTimeout(timer)}
 };
@@ -401,6 +404,7 @@ const cdata=()=>{const{id,tok,paid,paidTier,_dirty,...d}=S;return d};
 function saveSrv(){
   clearTimeout(cloudTimer);
   const task=async()=>{
+    if(missing)throw new Error(S.lang==="kz"?"Шақыру серверде енді жоқ. Бет басындағы «Жаңа шақыру жасау» түймесін басыңыз.":"Приглашения больше нет на сервере. Нажмите «Создать новое приглашение» вверху страницы.");
     if(conflicted)throw new Error("Сначала разрешите конфликт версий. Ваш черновик сохранён.");
     if(S.id&&!cloudReady)throw new Error("Дождитесь загрузки приглашения с сервера.");
     setSaveStatus("Сохраняем на сервере…");
@@ -409,11 +413,16 @@ function saveSrv(){
     if(!S.id){const j=await api("POST","/api/inv",{data});S.id=j.id;S.tok=j.tok;S.paid=0;serverVersion=j.version||"legacy";cloudReady=true;sv()}
     else{const j=await api("PUT","/api/inv/"+S.id,{data,version:serverVersion});S.paid=j.paid?1:0;orderState=j.order||orderState;serverVersion=j.version||serverVersion}
     S._dirty=sentRevision!==revision;sv();pv();setSaveStatus(sentRevision===revision?"✓ Сохранено на сервере":"Есть новые изменения · сохраняем…");
-    if(sentRevision!==revision)cloudTimer=setTimeout(()=>saveSrv().catch(e=>setSaveStatus("Ошибка сохранения: "+e.message,true)),100);
+    if(sentRevision!==revision)cloudTimer=setTimeout(()=>saveSrv().catch(saveFailed),100);
   };
   cloudJob=cloudJob.catch(()=>{}).then(task);return cloudJob;
 }
+const saveFailed=e=>{if(!missing)setSaveStatus("Ошибка сохранения: "+e.message,true)};
 function showConflict(){conflicted=true;clearTimeout(cloudTimer);$("#edit-conflict").hidden=false;setSaveStatus("Конфликт версий · черновик сохранён в браузере",true)}
+// Организатор удалил приглашение. Новое создаётся только по нажатию, чтобы не потерять доступ из-за случайного ответа сервера.
+function showMissing(){if(missing)return;missing=true;conflicted=cloudReady=false;clearTimeout(cloudTimer);orderState=null;S.paid=0;$("#edit-conflict").hidden=true;$("#invitation-missing").hidden=false;pv();setSaveStatus("Приглашения больше нет на сервере · черновик сохранён в браузере",true)}
+$("#restart-draft").onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{await librarySave.catch(()=>{});await saveDraft(libraryKey,{...copyDraft(S),names:S.names});location.replace("/create?draft="+libraryKey)}catch{button.disabled=false;setSaveStatus("Не удалось сохранить черновик в браузере",true)}};
+$("#files-missing-close").onclick=()=>{$("#files-missing").hidden=true};
 $("#download-draft").onclick=()=>download(JSON.stringify(cdata(),null,2),"application/json;charset=utf-8","invitation-draft.json");
 $("#reload-server").onclick=async()=>{try{
   const latest=await api("GET",`/api/inv/${S.id}/status`);
@@ -493,13 +502,13 @@ if(S.id&&S.tok){
     else serverVersion=remoteVersion;
     sv();pv();
     if(qs.get("payment")){checkPayment().catch(e=>{$("#payment-status").textContent=e.message});startPaymentPoll()}
-    else if(S._dirty&&!conflicted)saveSrv().catch(e=>setSaveStatus("Ошибка сохранения: "+e.message,true));
+    else if(S._dirty&&!conflicted)saveSrv().catch(saveFailed);
     else if(conflicted)setSaveStatus("Конфликт версий · черновик сохранён в браузере",true);
     else setSaveStatus("✓ Сохранено на сервере");
-  }).catch(e=>{if(cloudReady)return;publicationError='Не удалось проверить сервер: '+e.message;pv();setSaveStatus(publicationError,true)});
+  }).catch(e=>{if(cloudReady||missing)return;publicationError='Не удалось проверить сервер: '+e.message;pv();setSaveStatus(publicationError,true)});
 }
 function startPaymentPoll(){let count=0;const timer=setInterval(async()=>{if(++count>20){clearInterval(timer);return}try{if(await checkPayment())clearInterval(timer)}catch(e){clearInterval(timer);$("#payment-status").textContent=e.message}},3000)}
-window.addEventListener("online",()=>{if(S.id&&cloudReady)saveSrv().catch(e=>setSaveStatus("Ошибка сохранения: "+e.message,true))});
+window.addEventListener("online",()=>{if(S.id&&cloudReady)saveSrv().catch(saveFailed)});
 accountSync=mountAutoSync(document.querySelector('.editor-intro'),{key:libraryKey,state:()=>({...S,_serverVersion:serverVersion})});
 livePreview=mountLivePreview($('#pvw-col'),{state:()=>S});
 deliveryPanel=mountInvitationDelivery($('#editor-delivery-panel'),{onRefresh:()=>orderPanel.refresh(),onOrder:()=>orderPanel.open()});
@@ -515,6 +524,7 @@ sceneEditor=mountSceneEditor($('#scene-editor'),{state:()=>S,onChange:showSaveIn
 introPhotoEditor=mountIntroPhotoEditor($('#intro-photo-editor'),{state:()=>S,onChange:()=>{sv();showSaveIndicator()}});
 all();if(!S.id)sv();const studio=mountDesignStudio({state:()=>S});mountEditorAssistant({state:()=>S,navigation:studio.navigation,applyPhoto:photo=>{S.photo=photo;introPhotoEditor.update();pv(1);showSaveIndicator()}});document.querySelector("#app").inert=false;document.querySelector("#app").removeAttribute("aria-busy");
 editHistory=mountEditHistory($('#editor-history'),{key:libraryKey,state:()=>S,apply:data=>{Object.assign(S,data);all();showSaveIndicator()}});
+if(!S.id)void dropDeletedFiles(S).then(dropped=>{if(!dropped)return;all();showSaveIndicator();$('#files-missing').hidden=false});
 const occasion=new URLSearchParams(location.search).get('occasion');if(occasion!==null&&/^\d+$/.test(occasion)&&Number(occasion)<EV.length){if(!hadDraft)$("#ev").querySelector(`[data-i="${Number(occasion)}"]`)?.click();else setSaveStatus(S.lang==='kz'?'Сақталған нобайыңыз ашылды':'Открыт ваш сохранённый черновик');const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('occasion');history.replaceState(null,'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash)}
 }
 </script></body></html>

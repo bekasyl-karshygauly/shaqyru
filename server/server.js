@@ -221,7 +221,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     await sb("/shq_guests",{method:"POST",body:names.map(name=>({code:rid(12),inv:i.id,name}))});res.json({ok:true});
   }));
   app.post("/api/rsvp/:id",h(async(req,res)=>{
-    const i=await inv(req.params.id);if(!i||!(await entitlement(i)).paid)return res.status(404).json({error:"Не найдено"});const b=req.body||{};
+    const i=await inv(req.params.id);if(!i||!(await entitlement(i)).paid)return res.status(404).json({error:"Шақыру енді қолжетімді емес, жауап сақталмады / Приглашение больше недоступно, ответ не сохранён"});const b=req.body||{};
     if(isClosed(i))return res.status(410).json({error:"Приглашение закрыто организатором"});
     if(!guestAllowed(i,req.get("x-guest-token")))return res.status(401).json({error:"Введите пароль приглашения",passwordRequired:true});
     if(!["yes","no"].includes(b.status))return res.status(400).json({error:"Некорректный ответ"});
