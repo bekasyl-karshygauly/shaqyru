@@ -4,7 +4,7 @@ import {env,waitUntil} from 'cloudflare:workers';
 import {createApp} from '../server.js';
 import {defaultCover} from '../public/media-tools.js';
 import {createD1Rest} from './d1-rest.js';
-import {isImageFile,saveAudio,serveUpload,uploadMedia} from './media.js';
+import {isImageFile,removeOrphans,saveAudio,serveUpload,uploadMedia} from './media.js';
 
 const PORT=8080,DATABASE='https://d1.internal';
 // Полная стоимость scrypt (16384) в несколько раз превышает 10 мс процессора,
@@ -25,7 +25,9 @@ async function shareCover(s){
 const rest=createD1Rest(env);
 function build(origin){
   const settings={...env,PUBLIC_URL:env.PUBLIC_URL||origin,TRUST_PROXY_HOPS:'1',SUPABASE_URL:DATABASE,SUPABASE_SERVICE_KEY:'sb_d1_binding',SUPABASE_ANON_KEY:''};
-  return createApp({env:settings,page,share:{image:shareCover,sized:false},saveAudio:file=>saveAudio(env.MEDIA,file),mediaUploads:true,passwordCost:PASSWORD_COST,
+  return createApp({env:settings,page,share:{image:shareCover,sized:false},saveAudio:file=>saveAudio(env,file),mediaUploads:true,
+    removeFiles:async()=>await removeOrphans(env)?'':'Фото и музыка удалятся автоматически в течение нескольких минут.',
+    passwordCost:PASSWORD_COST,
     fetchImpl:(url,options)=>String(url).startsWith(DATABASE+'/')?rest(url,options):fetch(url,options)});
 }
 // Отправка продолжается после ответа клиенту; остальное повторит расписание.
@@ -57,6 +59,7 @@ export default {
     const cover=new Response(image.body,image);cover.headers.set('Cache-Control','no-store');return cover;
   },
   async scheduled(){
+    await removeOrphans(env);
     if(!env.PUBLIC_URL)return;
     const {orderNotifications,clientNotifications}=build(env.PUBLIC_URL).locals;
     await Promise.all([orderNotifications.runOnce(),clientNotifications.runOnce()]);

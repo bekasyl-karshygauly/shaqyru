@@ -99,6 +99,64 @@ test('uploaded music plays with range requests used by Safari',async()=>{
   expect((await request.get('/uploads/'+'a'.repeat(32)+'_'+'b'.repeat(16)+'.mp3')).status()).toBe(404);
 });
 
+const remove=(i,version)=>request.delete('/api/admin/orders/'+i.id,{headers:adminKey,data:{version}});
+const store=async()=>(await json(await upload(jpeg(3000),'image/jpeg'))).url;
+const wav=()=>Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),crypto.randomBytes(5000)]);
+const gone=async(...urls)=>{for(const url of urls)expect((await request.get(url)).status(),url).toBe(404)};
+
+test('deleting an invitation removes its photos and music, replaced ones included, but not shared files',async()=>{
+  const [agreed,current,story,shared]=await Promise.all([store(),store(),store(),store()]),i=await create({photo:agreed,introPhoto:shared,story:[{src:story}]});
+  const [oldSong,song]=await Promise.all([wav(),wav()].map(async data=>(await json(await upload(data,'audio/wav',{query:'?inv='+i.id,headers:i.headers}))).url));
+  const o=await json(await request.post(`/api/inv/${i.id}/order`,{headers:i.headers,data:{version:i.version,contact:{name:'Тест',phone:'+77001234567'}}}));
+  const q=await json(await request.post(`/api/admin/orders/${i.id}/quote`,{headers:adminKey,data:{version:o.version,amount:5000}}));
+  const a=await json(await request.post(`/api/inv/${i.id}/order/accept`,{headers:i.headers,data:{version:q.version,quoteId:q.order.quote.id}}));
+  // Согласованный вариант хранит прежнее фото, а клиент уже выбрал другое.
+  const saved=await json(await request.put('/api/inv/'+i.id,{headers:i.headers,data:{version:a.version,data:{names:'Арман & Айгерім',photo:current,introPhoto:shared,mus:song}}}));
+  const copy=await create({names:'Копия',photo:shared,text:song}),neighbour=await publish(copy);
+
+  await json(await remove(i,a.version),409);expect((await request.get(current)).status()).toBe(200);
+  expect(await json(await remove(i,saved.version))).toEqual({deleted:true,note:''});
+  await gone(agreed,current,story,oldSong);await json(await request.get('/api/i/'+i.id),404);
+  expect((await request.get(shared)).status()).toBe(200);await json(await request.get('/api/i/'+copy.id));
+  expect(await sql('SELECT inv,file FROM shq_invitation_files')).toEqual(expect.arrayContaining([{inv:copy.id,file:shared.slice(9)}]));
+  expect((await sql('SELECT count(*) n FROM shq_invitation_files WHERE inv IS NOT ?1',copy.id))[0].n).toBe(0);
+
+  await json(await remove(copy,neighbour.version));await gone(shared,song);
+  for(const table of ['shq_invitations','shq_invitation_files','shq_invitation_slugs','shq_order_notifications'])expect((await sql('SELECT count(*) n FROM '+table))[0].n,table).toBe(0);
+});
+
+test('the organizer deletes a published invitation in the cabinet',async({page})=>{
+  const photo=await store(),i=await create({photo,date:'2099-07-15',time:'18:00'}),p=await publish(i),other=await create({names:'Соседнее приглашение'});await publish(other);
+  await json(await request.post('/api/rsvp/'+i.id,{data:{name:'Асель',status:'yes',cnt:2,requestId:crypto.randomUUID()}}));
+  await page.setViewportSize({width:390,height:844});await page.route(/fonts\./,route=>route.abort());
+  await page.goto('/admin#order='+i.id);await page.fill('#k','test-admin');await page.click('#ld');
+  await page.click('#admin-delete');await expect(page.locator('#admin-delete-contents')).toContainText('ответы гостей: 1');await expect(page.locator('#admin-delete-contents')).toContainText('фотографии: 1');await expect(page.locator('#admin-delete-upcoming')).toContainText('15 июля 2099');
+  await page.click('#admin-delete-confirm');await expect(page.locator('.order-removed')).toHaveText('Приглашение «Арман & Айгерім» удалено.');
+  await expect(page.locator('.order-item')).toHaveCount(1);await expect(page.locator('.order-item')).toContainText('Соседнее приглашение');
+  await gone(photo,p.guestPath,'/i/'+i.id);expect(await sql('SELECT inv FROM shq_guests')).toEqual([]);
+});
+
+test('a deleted photo can be uploaded again and saving races with deletion have one winner',async()=>{
+  const photo=jpeg(3000),{url}=await json(await upload(photo,'image/jpeg')),i=await create({photo:url}),p=await publish(i);
+  const [saved,removed]=await Promise.all([request.put('/api/inv/'+i.id,{headers:i.headers,data:{version:p.version,data:{names:'Правка',photo:url}}}),remove(i,p.version)]);
+  expect([saved.status(),removed.status()].filter(s=>s===200)).toHaveLength(1);
+  if(removed.status()!==200)await json(await remove(i,(await saved.json()).version));
+  await gone(url);expect((await json(await upload(photo,'image/jpeg'))).url).toBe(url);expect((await file(url)).equals(photo)).toBe(true);
+});
+
+test('files left after a storage failure are removed by the schedule',async()=>{
+  const urls=await Promise.all(Array.from({length:3},store)),used=urls.pop();await create({photo:used});
+  // Так выглядит список, если хранилище не ответило: записи есть, приглашения уже нет.
+  for(const url of [...urls,used,'/uploads/не файл, а текст'])await sql('INSERT INTO shq_invitation_files(file) VALUES(?1)',url.slice(9));
+  await sql("INSERT INTO shq_invitation_files(file) SELECT 'строка '||value FROM json_each(?1)",JSON.stringify(Array.from({length:45},(_,n)=>n)));
+  const rest=async()=>{await json(await request.post('/__test/schedule'));return (await sql('SELECT count(*) n FROM shq_invitation_files WHERE inv IS NULL'))[0].n};
+  // За один запуск удаляется не больше 40 файлов, остальные — в следующий.
+  expect(await rest()).toBe(8);expect(await rest()).toBe(0);
+  await gone(...urls);expect((await request.get(used)).status()).toBe(200);
+  expect(await sql('SELECT file FROM shq_invitation_files')).toEqual([{file:used.slice(9)}]);
+  expect((await sql('SELECT count(*) n FROM shq_media WHERE hash=?1',urls[0].slice(9,73)))[0].n).toBe(0);
+});
+
 test('guest answers are stored once and queue one alert per change',async()=>{
   const i=await create({rsvpQuestions:['diet']}),p=await publish(i);
   await json(await request.post(`/api/admin/orders/${i.id}/workflow`,{headers:adminKey,data:{version:p.version,rsvpAlerts:true}}));

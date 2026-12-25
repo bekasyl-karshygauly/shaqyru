@@ -118,6 +118,11 @@ export function createD1Rest({DB,MEDIA}){
       const result=await all(`UPDATE ${name} SET ${set}${filter} RETURNING ${list}`,...binds);
       return returning?rows(result,fields):null;
     }
+    if(method==='DELETE'){
+      const filter=where(table,q,binds);if(!filter)throw bad('Refusing to delete every row');
+      const result=await all(`DELETE FROM ${name}${filter} RETURNING ${list}`,...binds);
+      return returning?rows(result,fields):null;
+    }
     if(method==='POST'){
       const items=[];for(const item of Array.isArray(body)?body:[body])items.push(await encode(name,table,item));
       const keys=Object.keys(items[0]);

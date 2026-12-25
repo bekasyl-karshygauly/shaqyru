@@ -60,13 +60,41 @@ export async function uploadMedia(env,request,ip){
   }
   const ext=audioExtension(type,bytes);if(!ext)return problem(400,'Содержимое файла не соответствует аудиоформату');
   const id=hex(crypto.getRandomValues(new Uint8Array(8)));
-  return Response.json({url:await saveAudio(env.MEDIA,{invitation:inv,id,ext,buffer:bytes})},{headers:{'Cache-Control':'no-store'}});
+  return Response.json({url:await saveAudio(env,{invitation:inv,id,ext,buffer:bytes})},{headers:{'Cache-Control':'no-store'}});
 }
 
 const UPLOAD=/^\/uploads\/((?:[a-f0-9]{64}\.(?:jpg|png|webp))|(?:[a-f0-9]{8,32}_[a-f0-9]{16}\.(?:mp3|wav|m4a|aac|ogg|webm)))$/;
 const TYPE={jpg:'image/jpeg',png:'image/png',webp:'image/webp',mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',webm:'audio/webm'};
-export async function saveAudio(MEDIA,{invitation,id,ext,buffer}){
-  const file=`${invitation}_${id}.${ext}`;await MEDIA.put(FILE+file,buffer);return '/uploads/'+file;
+export async function saveAudio({DB,MEDIA},{invitation,id,ext,buffer}){
+  const file=`${invitation}_${id}.${ext}`;
+  // Музыка записывается за приглашением сразу: её могут заменить до сохранения.
+  await DB.prepare('INSERT INTO shq_invitation_files(inv,file) VALUES(?1,?2)').bind(invitation,file).run();
+  await MEDIA.put(FILE+file,buffer);return '/uploads/'+file;
+}
+
+// Удаляет из KV файлы удалённых приглашений. Возвращает false, если что-то
+// осталось: такие файлы заберёт следующий запуск расписания.
+const PER_RUN=40;
+export async function removeOrphans({DB,MEDIA}){
+  try{
+    const [,{results}]=await DB.batch([
+      // Файл, который использует ещё одно приглашение, например копия, остаётся.
+      DB.prepare('DELETE FROM shq_invitation_files AS f WHERE inv IS NULL AND EXISTS(SELECT 1 FROM shq_invitation_files u WHERE u.file=f.file AND u.inv IS NOT NULL)'),
+      DB.prepare('SELECT DISTINCT file FROM shq_invitation_files WHERE inv IS NULL LIMIT ?1').bind(PER_RUN+1),
+    ]);
+    if(!results.length)return true;
+    // Клиент мог вписать «/uploads/…» в обычный текст: такого файла в KV нет.
+    const outcome=await Promise.allSettled(results.slice(0,PER_RUN).map(async({file})=>{if(UPLOAD.test('/uploads/'+file))await MEDIA.delete(FILE+file);return file}));
+    const removed=JSON.stringify(outcome.filter(o=>o.status==='fulfilled').map(o=>o.value)),failed=outcome.find(o=>o.status==='rejected');
+    // Запись о фото удаляется после самого файла. При обратном порядке фото,
+    // загруженное между этими шагами, навсегда считалось бы сохранённым.
+    await DB.batch([
+      DB.prepare('DELETE FROM shq_media WHERE hash IN (SELECT substr(value,1,64) FROM json_each(?1))').bind(removed),
+      DB.prepare('DELETE FROM shq_invitation_files WHERE inv IS NULL AND file IN (SELECT value FROM json_each(?1))').bind(removed),
+    ]);
+    if(failed)throw failed.reason;
+    return results.length<=PER_RUN;
+  }catch(e){console.error('Files of deleted invitations remain: '+String(e.message).slice(0,200));return false}
 }
 export const isImageFile=path=>/^\/uploads\/[a-f0-9]{64}\.(?:jpg|png|webp)$/.test(path);
 export async function serveUpload(MEDIA,request){

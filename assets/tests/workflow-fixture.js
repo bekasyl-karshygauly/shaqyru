@@ -5,8 +5,13 @@ export function workflowFixture({env={}}={}){
   const value=(row,key)=>key.split(/->>?/).reduce((v,k)=>v?.[k],row);
   tables.shq_invitation_slugs=[];
   tables.shq_client_notifications=[];
+  const storage=new Set();
   const fetchImpl=async(url,options={})=>{
-    const u=new URL(url),name=u.pathname.split('/').at(-1),body=options.body?JSON.parse(options.body):null;
+    const u=new URL(url),object=u.pathname.split('/storage/v1/object/')[1];
+    if(object&&options.body instanceof Uint8Array){storage.add(object.slice(object.indexOf('/')+1));return Response.json({})}
+    const name=u.pathname.split('/').at(-1),body=options.body?JSON.parse(options.body):null;
+    if(object?.startsWith('list/'))return Response.json([...storage].filter(f=>f.startsWith(body.prefix+'/')).map(f=>({name:f.split('/')[1]})));
+    if(object){body.prefixes.forEach(f=>storage.delete(f));return Response.json([])}
     if(name==='shq_claim_order_notifications')return Response.json([]);
     if(name==='shq_claim_client_notifications')return Response.json([]);
     if(name==='shq_allocate_invitation_slug'){
@@ -22,6 +27,11 @@ export function workflowFixture({env={}}={}){
       const inserted=(Array.isArray(body)?body:[body]).map(row=>({created:new Date().toISOString(),...structuredClone(row)}));
       for(const row of inserted){const pk=name==='shq_reviews'?'inv':name==='shq_guests'?'code':'id',old=rows.find(x=>x[pk]===row[pk]);if(old&&options.prefer?.includes('merge'))Object.assign(old,row);else if(old&&name==='shq_reviews')return Response.json({error:'duplicate'},{status:409});else rows.push(row)}return Response.json(inserted);
     }
+    if(options.method==='DELETE'){
+      const remove=(list,gone)=>list.splice(0,list.length,...list.filter(row=>!gone(row)));
+      remove(rows,row=>found.includes(row));if(name==='shq_invitations')for(const list of Object.values(tables))remove(list,row=>found.some(i=>i.id===row.inv));
+      return Response.json(structuredClone(found));
+    }
     if(options.method==='PATCH'){found.forEach(row=>Object.assign(row,structuredClone(body)));return Response.json(structuredClone(found))}
     let result=[...found];const order=u.searchParams.get('order');if(order)result.sort((a,b)=>{for(const pair of order.split(',')){const [key,direction]=pair.split('.'),x=String(value(a,key)??''),y=String(value(b,key)??'');if(x!==y)return x.localeCompare(y)*(direction==='desc'?-1:1)}return 0});
     const offset=Number(u.searchParams.get('offset')||0),limit=u.searchParams.has('limit')?Number(u.searchParams.get('limit')):result.length;result=result.slice(offset,offset+limit);
@@ -29,5 +39,5 @@ export function workflowFixture({env={}}={}){
     return Response.json(structuredClone(result));
   };
   const app=createApp({env:{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_KEY:'sb_secret_test',ADMIN_KEY:'test-admin',PUBLIC_URL:'https://invite.example',...env},fetchImpl});
-  return {app,tables};
+  return {app,tables,storage};
 }

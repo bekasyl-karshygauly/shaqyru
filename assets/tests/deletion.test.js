@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import {workflowFixture} from './workflow-fixture.js';
+import {removeOrphans} from '../cloudflare/media.js';
+
+async function fixture(){
+  const {app,tables,storage}=workflowFixture(),server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const call=async(path,{method='GET',body,owner,admin}={})=>{
+    const r=await fetch(origin+path,{method,headers:{'Content-Type':'application/json',...(owner?{'x-owner-token':owner}:{}),...(admin?{'x-admin-key':admin===true?'test-admin':admin}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+    return {status:r.status,body:await r.json()};
+  };
+  const ok=async(...args)=>{const r=await call(...args);assert.equal(r.status,200,JSON.stringify(r.body));return r.body};
+  const create=data=>ok('/api/inv',{method:'POST',body:{data:{names:'Арман & Айгерім',lang:'ru',dsg:0,...data}}});
+  const order=i=>ok(`/api/inv/${i.id}/order`,{method:'POST',owner:i.tok,body:{version:i.version,contact:{name:'Клиент',phone:'+77001234567'}}});
+  const publish=async i=>ok(`/api/admin/orders/${i.id}/publish`,{method:'POST',admin:true,body:{version:(await order(i)).version}});
+  const music=async i=>(await ok('/api/upload-audio',{method:'POST',owner:i.tok,body:{inv:i.id,name:'song.wav',data:'data:audio/wav;base64,'+Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),crypto.randomBytes(20)]).toString('base64')}})).url;
+  const remove=(i,version,options={admin:true})=>call('/api/admin/orders/'+i.id,{method:'DELETE',body:{version},...options});
+  return {call,ok,create,order,publish,music,remove,tables,storage,close:()=>new Promise(r=>server.close(r))};
+}
+
+test('only the organizer deletes an order and only its current version',async()=>{
+  const f=await fixture();try{
+    const i=await f.create(),draft=await f.remove(i,i.version);assert.equal(draft.status,404);
+    const {version}=await f.order(i);
+    for(const options of [{},{owner:i.tok},{admin:'wrong'}])assert.equal((await f.remove(i,version,options)).status,403);
+    const stale=await f.remove(i,i.version);assert.equal(stale.status,409);assert.equal(stale.body.conflict,true);
+    assert.equal((await f.remove(i)).status,409);
+    assert.equal(f.tables.shq_invitations.length,1);
+    assert.deepEqual((await f.remove(i,version)).body,{deleted:true,note:''});assert.equal(f.tables.shq_invitations.length,0);
+  }finally{await f.close()}
+});
+
+test('answers, review, address and music leave with the invitation while others stay intact',async()=>{
+  const f=await fixture();try{
+    const i=await f.create(),shared=await f.music(i),replaced=await f.music(i),p=await f.publish(i);
+    // Копия приглашения пользуется той же музыкой: этот файл должен остаться.
+    const copy=await f.create({mus:shared}),other=await f.publish(copy);
+    for(const id of [i.id,copy.id])await f.ok('/api/rsvp/'+id,{method:'POST',body:{name:'Гость',status:'yes',cnt:2,requestId:crypto.randomUUID()}});
+    await f.ok(`/api/inv/${i.id}/guests`,{method:'POST',owner:i.tok,body:{names:['Асель','Данияр']}});
+    await f.ok(`/api/inv/${i.id}/review`,{method:'POST',owner:i.tok,body:{name:'Айгерім',rating:5,text:'Спасибо',consent:true}});
+    const detail=await f.ok('/api/admin/orders/'+i.id,{admin:true});assert.deepEqual(detail.guests,{total:3,answered:1});assert.equal(detail.review,'pending');
+
+    assert.deepEqual((await f.remove(i,detail.version)).body,{deleted:true,note:''});
+    for(const [name,rows]of Object.entries(f.tables))assert.equal(rows.filter(row=>row.inv===i.id||row.id===i.id).length,0,name);
+    assert.equal(f.tables.shq_invitations.length,1);assert.equal(f.tables.shq_guests.length,1);
+    assert.deepEqual([...f.storage].map(file=>shared.endsWith(file)),[true]);assert.ok(!f.storage.has(replaced.split('/shaqyru-audio/')[1]));
+
+    for(const path of ['/api/i/'+i.id,'/i/'+i.id,p.guestPath])assert.equal((await f.call(path)).status,404,path);
+    assert.equal((await f.call('/api/i/'+copy.id)).status,200);assert.equal((await f.call('/api/admin/orders/'+copy.id,{admin:true})).body.guestPath,other.guestPath);
+    assert.equal((await f.remove(i,detail.version)).status,404);
+  }finally{await f.close()}
+});
+
+test('the owner of a deleted invitation learns that it is gone, a stranger does not',async()=>{
+  const f=await fixture();try{
+    const i=await f.create(),{version}=await f.order(i);await f.remove(i,version);
+    const status=await f.call(`/api/inv/${i.id}/status`,{owner:i.tok});assert.equal(status.status,404);assert.equal(status.body.missing,true);assert.match(status.body.error,/больше нет на сервере/);
+    assert.equal((await f.call('/api/inv/'+i.id,{method:'PUT',owner:i.tok,body:{version,data:{names:'Правка'}}})).body.missing,true);
+    assert.equal((await f.call(`/api/inv/${i.id}/status`)).status,403);
+    const mine=await f.create(),foreign=await f.call(`/api/inv/${mine.id}/status`,{owner:'a'.repeat(48)});assert.equal(foreign.status,403);assert.equal(foreign.body.missing,undefined);
+  }finally{await f.close()}
+});
+
+test('a storage failure is reported but does not bring the invitation back',async()=>{
+  const f=await fixture(),{error}=console;try{
+    console.error=()=>{};f.storage.delete=()=>{throw new Error('storage is down')};
+    const i=await f.create();await f.music(i);const {version}=await f.order(i),r=await f.remove(i,version);
+    assert.equal(r.status,200);assert.equal(r.body.deleted,true);assert.match(r.body.note,/музыка осталась/);assert.equal(f.tables.shq_invitations.length,0);
+  }finally{console.error=error;await f.close()}
+});
+
+test('on Cloudflare a file that could not be deleted stays listed for the next attempt',async()=>{
+  const photo='a'.repeat(64)+'.jpg',song='b'.repeat(32)+'_'+'c'.repeat(16)+'.mp3',log=[],cleared=[],{error}=console;
+  const DB={prepare:sql=>({sql,bind:(...binds)=>({sql,binds})}),batch:async list=>{if(list[0].binds)cleared.push(...list.map(q=>JSON.parse(q.binds[0])));return [{},{results:[photo,song,'просто текст'].map(file=>({file}))}]}};
+  const MEDIA={delete:async key=>{log.push(key);if(key==='file/'+song)throw new Error('KV delete() limit exceeded for the day.')}};
+  try{
+    console.error=message=>log.push(message);
+    assert.equal(await removeOrphans({DB,MEDIA}),false);
+    assert.deepEqual(log.slice(0,2),['file/'+photo,'file/'+song]);assert.match(log[2],/limit exceeded/);
+    for(const files of cleared)assert.deepEqual(files,[photo,'просто текст']);assert.equal(cleared.length,2);
+    assert.equal(await removeOrphans({DB:{prepare:DB.prepare,batch:async()=>{throw new Error('no such table')}},MEDIA}),false);
+  }finally{console.error=error}
+});

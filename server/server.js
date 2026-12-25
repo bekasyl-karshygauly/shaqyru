@@ -26,7 +26,7 @@ const eq = (a,b) => { const x=Buffer.from(String(a)),y=Buffer.from(String(b));re
 
 const readPage = name => readFile(path.join(root,"public",name),"utf8");
 
-export function createApp({ env = process.env, fetchImpl = fetch, page = readPage, share = {image:shareImage,sized:true}, saveAudio, mediaUploads = false, passwordCost } = {}) {
+export function createApp({ env = process.env, fetchImpl = fetch, page = readPage, share = {image:shareImage,sized:true}, saveAudio, removeFiles, mediaUploads = false, passwordCost } = {}) {
   // Render assigns the HTTPS service URL at runtime; an explicit custom domain wins.
   if(!env.PUBLIC_URL&&env.RENDER_EXTERNAL_URL)env={...env,PUBLIC_URL:env.RENDER_EXTERNAL_URL};
   const base = String(env.SUPABASE_URL || "").replace(/\/rest\/v1\/?$/, "").replace(/\/$/, "");
@@ -39,6 +39,19 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     if (!r.ok) { const e=new Error("Не удалось обратиться к базе данных. Проверьте настройки и миграцию.");e.status=503;e.databaseStatus=r.status;throw e; }
     const text=await r.text();return text?JSON.parse(text):null;
   }
+  // На Supabase фото лежат в самой записи и удаляются вместе с ней, а музыка — в отдельной папке хранилища.
+  removeFiles??=async id=>{
+    const bucket=env.AUDIO_BUCKET||"shaqyru-audio",objects=base+"/storage/v1/object";
+    const storage=async(method,path,body)=>{const r=await fetchImpl(objects+path,{method,headers,body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});if(!r.ok)throw new Error("storage "+r.status);return r.json()};
+    try{
+      const unused=[];
+      for(const {name} of await storage("POST","/list/"+bucket,{prefix:id,limit:1000})){
+        const file=`${id}/${name}`,copies=await sb(`/shq_invitations?data->>mus=eq.${encodeURIComponent(`${objects}/public/${bucket}/${file}`)}&select=id&limit=1`);
+        if(!copies.length)unused.push(file);
+      }
+      if(unused.length)await storage("DELETE","/"+bucket,{prefixes:unused});return "";
+    }catch(e){console.error("Audio of a deleted invitation remains: "+e.message);return "Загруженная музыка осталась в хранилище. Её удалит команда npm run audio:cleanup на сервере."}
+  };
   const app=express();app.disable("x-powered-by");
   app.set("trust proxy", Number(env.TRUST_PROXY_HOPS) || false);
   app.use((req,res,next)=>{
@@ -93,6 +106,8 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
   function accessFrom(i,records){const tier=records.filter(p=>p.provider_id&&p.confirmed_at&&p.amount===PRICE[p.tier]).reduce((n,p)=>Math.max(n,p.tier),0);return {paid:tier>=TIER[clean(i.data).dsg],tier}}
   async function own(req,res) {
     const i=await inv(req.params.id),t=String(req.get("x-owner-token")||"");
+    // Редактор отличает удалённое приглашение от чужого и предлагает продолжить с черновиком.
+    if(!i&&TOK.test(t)){res.status(404).json({error:"Этого приглашения больше нет на сервере. Черновик остался в этом браузере.",missing:true});return null;}
     if(!i||!TOK.test(t)||!eq(i.edit_token,t)){res.status(403).json({error:"Нет доступа"});return null;}return i;
   }
   let rsvpReadiness={until:0,ready:false};
@@ -102,7 +117,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
   const clientNotifications=createClientNotifications({env,sb,inv,links,fetchImpl});app.locals.clientNotifications=clientNotifications;
   let clientReadiness={until:0,ready:false};
   async function clientWhatsAppReady(){if(!clientNotifications.config.configured||!clientNotifications.config.publicUrl)return false;if(clientReadiness.until>Date.now())return clientReadiness.ready;const status=await clientNotifications.status();clientReadiness={until:Date.now()+10000,ready:!!status.queueReady};return clientReadiness.ready}
-  mountOrders(app,{env,sb,inv,own,h,limit:lim,notifications,clientNotifications,clientWhatsAppReady,links});
+  mountOrders(app,{env,sb,inv,own,h,limit:lim,notifications,clientNotifications,clientWhatsAppReady,links,removeFiles});
   mountAccounts(app,{env,base,key,sb,fetchImpl,limit:lim});
   app.get("/api/config",h(async(req,res)=>res.json({orderMode:'manual',paymentsReady:false,mediaUploads,rsvpDetailsReady:await rsvpDetailsReady(),clientNotifications:{whatsapp:await clientWhatsAppReady()}})));
   app.get("/health",(req,res)=>res.json({status:"ok"}));

@@ -1,13 +1,13 @@
 import crypto from 'node:crypto';
 import {clean,PRICE,TIER} from './validate.js';
-import {assertVersion,updateInvitation,versionOf} from './invitation-store.js';
+import {assertVersion,deleteInvitation,updateInvitation,versionOf} from './invitation-store.js';
 import {orderView,logOrder,orderEstimate,checkPublication,problem} from './order-domain.js';
 import {mountOrderWorkflow} from './order-workflow.js';
 import {ORDER_STATUSES} from './public/order-model.js';
 import {clientNotificationPreferences} from './client-notification-preferences.js';
 export const publishedManually=i=>i.data?._order?.status==='published'&&!!i.data._order.publishedAt;
 export const orderForOwner=orderView;
-export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNotifications,clientWhatsAppReady=async()=>false,links}){
+export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNotifications,clientWhatsAppReady=async()=>false,links,removeFiles}){
   const admin=(req,res)=>{const a=Buffer.from(String(req.get('x-admin-key')||'')),b=Buffer.from(env.ADMIN_KEY||'');if(!b.length||a.length!==b.length||!crypto.timingSafeEqual(a,b)){res.status(403).json({error:'Нет доступа к кабинету'});return false}return true};
   mountOrderWorkflow(app,{sb,inv,own,admin,h,limit,clientNotifications});
   app.post('/api/inv/:id/order',limit('order-submit',20,3600000),h(async(req,res)=>{
@@ -41,7 +41,17 @@ export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNoti
   }));
   app.get('/api/admin/orders/:id',limit('admin-order-read',120,60000),h(async(req,res)=>{
     if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:'Заявка не найдена'});
-    res.json({id:i.id,data:clean(i.data),order:orderForOwner(i),version:versionOf(i),guestPath:await links.path(i.id),notifications:await notifications?.forOrder(i.id)||[],clientNotifications:await clientNotifications?.forOrder(i.id)||[]});
+    // Ответы и отзыв нужны, чтобы перед удалением показать, что именно исчезнет.
+    const count=table=>sb(`/${table}?inv=eq.${i.id}&select=status`).catch(()=>null);
+    const [guestPath,alerts,clientAlerts,guests,reviews]=await Promise.all([links.path(i.id),notifications?.forOrder(i.id),clientNotifications?.forOrder(i.id),count('shq_guests'),count('shq_reviews')]);
+    res.json({id:i.id,data:clean(i.data),order:orderForOwner(i),version:versionOf(i),guestPath,notifications:alerts||[],clientNotifications:clientAlerts||[],guests:guests&&{total:guests.length,answered:guests.filter(g=>g.status).length},review:reviews?.[0]?.status||null});
+  }));
+  app.delete('/api/admin/orders/:id',limit('admin-delete',30,60000),h(async(req,res)=>{
+    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:'Заявка не найдена. Возможно, приглашение уже удалено.'});
+    assertVersion(i,req.body?.version);
+    await deleteInvitation(sb,i);
+    // Записи уже нет, поэтому сбой хранилища файлов не отменяет удаление.
+    res.json({deleted:true,note:await removeFiles(i.id)});
   }));
   app.get('/api/admin/notifications',limit('admin-notification-settings',60,60000),h(async(req,res)=>{if(!admin(req,res))return;res.json({...await notifications.status(),client:await clientNotifications?.status()})}));
   app.post('/api/admin/notifications/telegram/test',limit('telegram-test',3,60000),h(async(req,res)=>{if(!admin(req,res))return;res.json(await notifications.testTelegram())}));
