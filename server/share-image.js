@@ -2,8 +2,18 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import {defaultCover} from "./public/media-tools.js";
 const esc=v=>String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+export function publicOrigin(url){
+  try{const u=new URL(url);if(u.protocol==="https:"&&!u.username&&!u.password)return u.origin}catch{}return "";
+}
+// Мессенджеры принимают картинку ссылки только с полным адресом, поэтому эти теги
+// для открытых страниц добавляет сервер. Название и описание записаны в самой странице.
+export function siteTags(publicUrl,pagePath){
+  const origin=publicOrigin(publicUrl);if(!origin)return "";
+  const address=origin+pagePath;
+  return `<link rel="canonical" href="${address}"><meta property="og:type" content="website"><meta property="og:site_name" content="Шақыру"><meta property="og:url" content="${address}"><meta property="og:image" content="${origin}/images/share.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Шақыру — онлайн-приглашения на той"><meta name="twitter:card" content="summary_large_image">`;
+}
 export function shareTags(i,publicUrl,canonicalPath,sized=true){
-  let origin;try{const u=new URL(publicUrl);if(u.protocol!=="https:"||u.username||u.password)throw 0;origin=u.origin}catch{return '<meta property="og:title" content="Шақыру — приглашение"><meta name="robots" content="noindex">'}
+  const origin=publicOrigin(publicUrl);if(!origin)return '<meta property="og:title" content="Шақыру — приглашение"><meta name="robots" content="noindex">';
   const s=i?.data,title=i?(s.names||"Шақыру")+" — "+(s.lang==="kz"?"Шақыру":"Приглашение"):"Шақыру — приглашение";
   const guestPath=/^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(canonicalPath||'')?canonicalPath:'/i/'+i?.id;
   const description=i?[s.date,s.time,s.place].filter(Boolean).join(" · "):"Откройте ссылку, чтобы посмотреть приглашение.";

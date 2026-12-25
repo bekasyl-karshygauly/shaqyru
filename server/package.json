@@ -17,6 +17,7 @@
     "telegram:connect": "node --env-file=.env scripts/connect-telegram.js",
     "audio:cleanup": "node --env-file=.env scripts/cleanup-audio.js",
     "assets:build": "node scripts/optimize-covers.js",
+    "assets:brand": "node scripts/build-brand-images.js",
     "assets:three": "node scripts/build-three-vendor.js",
     "check": "node scripts/check-source.js",
     "account:check": "node --env-file=.env scripts/check-account-setup.js",

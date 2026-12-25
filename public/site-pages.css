@@ -1,0 +1,31 @@
+/* Страницы с текстом: «Как хранятся данные», «Страница не найдена» и «Сайт временно не открывается».
+   Цвета и шрифты — brand.css, контакты — support-contacts.css. */
+.text-body .site-header{max-width:1000px}
+.text-page{max-width:1000px;margin:0 auto;padding:28px 36px 40px}
+.text-page h1{font:500 clamp(33px,5.4vw,56px)/1.12 var(--display);letter-spacing:-.03em;margin:0;text-wrap:balance}
+.text-page .support-page{width:auto;max-width:none}
+html[lang=ru] .by-language [lang=kk],html[lang=kk] .by-language [lang=ru]{display:none}
+
+.data-page .lead{max-width:62ch;margin:18px 0 40px;font-size:17px;line-height:1.65;text-wrap:pretty}
+.data-topic{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.3fr);gap:8px 40px;padding:26px 0;border-top:1px solid var(--ln)}
+.data-topic h2{margin:0;font:600 20px/1.4 var(--display);text-wrap:balance}
+.data-topic :is(p,ul){max-width:68ch;margin:0;font-size:15px;line-height:1.7;overflow-wrap:break-word}
+.data-topic ul{padding-left:18px}.data-topic li+li{margin-top:9px}.data-topic li::marker{color:var(--coral)}
+.data-page .updated{margin:22px 0 0;font-size:13px;color:var(--mu)}
+
+.lost-page{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:center;gap:20px 56px}
+.lost-page>img{width:100%;height:auto}
+.lost-page h1 span{display:block}.lost-page h1 [lang=ru]{color:var(--ac)}
+.lost-text p{max-width:52ch;margin:18px 0 0;font-size:16px;line-height:1.65}
+.lost-text .primary-link{margin-top:28px}
+.lost-page .support-page{grid-column:1/-1;margin:28px 0 0}
+
+@media(max-width:760px){
+  .text-page{padding:12px 20px 32px}
+  .data-page .lead{margin:14px 0 28px;font-size:16px}
+  .data-topic{grid-template-columns:minmax(0,1fr);padding:20px 0}
+  .lost-page{grid-template-columns:minmax(0,1fr);gap:4px}
+  .lost-page>img{width:min(210px,56vw);margin-left:-10px}
+  .lost-text p{margin-top:14px;font-size:15px}
+  .lost-text .primary-link{width:100%;margin-top:22px}
+}

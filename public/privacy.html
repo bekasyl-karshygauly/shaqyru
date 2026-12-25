@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer">
+<title>Как хранятся данные — Шақыру</title><meta name="description" content="Какие данные сохраняет сайт «Шақыру», кто их видит, где они хранятся и как их удалить.">
+<meta property="og:title" content="Как хранятся данные — Шақыру"><meta property="og:description" content="Какие данные сохраняет сайт «Шақыру», кто их видит, где они хранятся и как их удалить."><!-- SITE_META -->
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>
+// Язык тот же, что на главной и в редакторе. Адрес ?lang=kz открывает страницу по-казахски.
+{
+  const page=document.documentElement;let saved='';try{saved=localStorage.getItem('shq-language')}catch{}
+  const show=lang=>{page.lang=lang==='kz'?'kk':'ru';document.title=lang==='kz'?'Деректер қалай сақталады — Шақыру':'Как хранятся данные — Шақыру';document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===(lang==='kz'?'kz':'ru'))))};
+  const start=new URLSearchParams(location.search).get('lang')||saved;show(start);
+  document.addEventListener('DOMContentLoaded',()=>{show(start);document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>{try{localStorage.setItem('shq-language',b.dataset.lang)}catch{}show(b.dataset.lang)}))});
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/support-contacts.css"><link rel="stylesheet" href="/site-pages.css"></head>
+<body class="text-body">
+<header class="site-header"><a class="brand" href="/" aria-label="Шақыру — главная / басты бет"><span class="brand-flower" aria-hidden="true">✽</span>Шақыру</a><div class="site-header-actions"><div class="language-switch" role="group" aria-label="Язык сайта / Сайт тілі"><button type="button" data-lang="kz" aria-pressed="false">ҚАЗ</button><span aria-hidden="true">/</span><button type="button" data-lang="ru" aria-pressed="true">РУС</button></div></div></header>
+<main class="text-page data-page">
+<div class="by-language">
+<div lang="ru">
+<h1>Как хранятся данные</h1>
+<p class="lead">Здесь написано, какие данные сохраняет сайт «Шақыру», кто их видит и как их удалить.</p>
+<section class="data-topic" aria-labelledby="ru-draft"><h2 id="ru-draft">Черновик</h2><p>Пока вы выбираете дизайн и заполняете поля, приглашение хранится только в вашем браузере, на этом устройстве. На сервер оно попадает, когда вы отправляете заявку, загружаете свою музыку, ставите пароль или открываете совместную работу. После этого изменения сохраняются на сервере автоматически.</p></section>
+<section class="data-topic" aria-labelledby="ru-saved"><h2 id="ru-saved">Что сохраняется на сервере</h2><ul>
+<li>Приглашение: имена, дата, время, место, текст, программа, фотографии и музыка.</li>
+<li>Заявка: ваше имя, телефон или email, комментарий и ход согласования.</li>
+<li>Ответы гостей: имя, придёт ли гость, сколько человек, пожелание и ответы на вопросы хозяев праздника, например о детях, питании и трансфере.</li>
+<li>Отзыв о заказе, если вы его оставили. На сайте он появится только с вашего согласия.</li>
+<li>Пароль приглашения не хранится в открытом виде: на сервере остаётся только зашифрованное значение для проверки.</li>
+<li>Технический журнал: адрес страницы, время, IP-адрес и тип браузера. Он помогает находить ошибки и через несколько дней удаляется сам.</li>
+</ul></section>
+<section class="data-topic" aria-labelledby="ru-access"><h2 id="ru-access">Кто видит данные</h2><ul>
+<li>Опубликованное приглашение откроет каждый, у кого есть ссылка. Если вы поставили пароль, понадобится и он.</li>
+<li>У фотографий и музыки свои длинные адреса. Подобрать такой адрес практически нельзя, но пароль приглашения его не закрывает.</li>
+<li>Ответы гостей видят хозяева праздника.</li>
+<li>Заявку и контакты видит организатор сайта, чтобы согласовать и опубликовать заказ. У него есть технический доступ ко всей базе данных.</li>
+<li>Рекламы и счётчиков посещений на сайте нет.</li>
+</ul></section>
+<section class="data-topic" aria-labelledby="ru-place"><h2 id="ru-place">Где хранятся данные</h2><p>Сайт, база данных, фотографии и музыка размещены у компании Cloudflare, то есть за пределами Казахстана. База данных находится в Северной Америке, копии фотографий и музыки могут храниться и в других странах.</p></section>
+<section class="data-topic" aria-labelledby="ru-others"><h2 id="ru-others">Другие сервисы</h2><p>Шрифты сайта загружаются с серверов Google, поэтому Google видит IP-адрес посетителя. Карты 2ГИС и Google, WhatsApp и Telegram открываются, только когда вы сами на них нажимаете. Дальше действуют правила этих сервисов.</p></section>
+<section class="data-topic" aria-labelledby="ru-delete"><h2 id="ru-delete">Как изменить или удалить данные</h2><ul>
+<li>Черновик в браузере: очистите данные этого сайта в настройках браузера. Восстановить черновик после этого нельзя.</li>
+<li>Приглашение на сервере: напишите нам в WhatsApp или Telegram и пришлите ссылку на него. Мы уточним, что приглашение ваше, и удалим его вместе с заявкой, фотографиями, музыкой и ответами гостей.</li>
+<li>Гость может ответить ещё раз с того же телефона и под тем же именем: новый ответ заменит прежний. Чтобы удалить ответ совсем, напишите нам.</li>
+<li>Сами по себе данные не удаляются: они хранятся, пока вы не попросите их удалить.</li>
+</ul></section>
+</div>
+<div lang="kk">
+<h1>Деректер қалай сақталады</h1>
+<p class="lead">Мұнда «Шақыру» сайты қандай деректерді сақтайтыны, оларды кім көретіні және қалай өшіруге болатыны жазылған.</p>
+<section class="data-topic" aria-labelledby="kk-draft"><h2 id="kk-draft">Нобай</h2><p>Дизайн таңдап, өрістерді толтырып жатқанда шақыру тек сіздің браузеріңізде, осы құрылғыда сақталады. Өтінім жібергенде, өз музыкаңызды жүктегенде, құпиясөз қойғанда немесе бірлескен жұмысты ашқанда ол серверге жіберіледі. Содан кейін өзгерістер серверде автоматты түрде сақталады.</p></section>
+<section class="data-topic" aria-labelledby="kk-saved"><h2 id="kk-saved">Серверде не сақталады</h2><ul>
+<li>Шақыру: есімдер, күні, уақыты, орны, мәтін, бағдарлама, фотолар мен музыка.</li>
+<li>Өтінім: атыңыз, телефоныңыз немесе email, пікіріңіз және келісу барысы.</li>
+<li>Қонақтардың жауаптары: аты, келетін-келмейтіні, адам саны, тілегі және той иелерінің сұрақтарына жауаптары, мысалы, балалар, тамақтану және трансфер туралы.</li>
+<li>Тапсырыс туралы пікіріңіз, егер қалдырсаңыз. Ол сайтта тек сіздің келісіміңізбен шығады.</li>
+<li>Шақырудың құпиясөзі ашық түрде сақталмайды: серверде тек тексеруге арналған шифрланған мәні қалады.</li>
+<li>Техникалық журнал: бет мекенжайы, уақыты, IP-мекенжай және браузер түрі. Ол қателерді табуға көмектеседі және бірнеше күннен кейін өздігінен өшіріледі.</li>
+</ul></section>
+<section class="data-topic" aria-labelledby="kk-access"><h2 id="kk-access">Деректерді кім көреді</h2><ul>
+<li>Жарияланған шақыруды сілтемесі бар кез келген адам аша алады. Құпиясөз қойсаңыз, ол да керек болады.</li>
+<li>Фотолар мен музыканың өз ұзын мекенжайлары бар. Мұндай мекенжайды болжап табу іс жүзінде мүмкін емес, бірақ шақырудың құпиясөзі оны жаппайды.</li>
+<li>Қонақтардың жауаптарын той иелері көреді.</li>
+<li>Өтінім мен байланыс деректерін сайт ұйымдастырушысы тапсырысты келісіп, жариялау үшін көреді. Оның бүкіл дерекқорға техникалық қолжетімділігі бар.</li>
+<li>Сайтта жарнама да, келушілерді санағыштар да жоқ.</li>
+</ul></section>
+<section class="data-topic" aria-labelledby="kk-place"><h2 id="kk-place">Деректер қайда сақталады</h2><p>Сайт, дерекқор, фотолар мен музыка Cloudflare компаниясында, яғни Қазақстаннан тыс жерде орналасқан. Дерекқор Солтүстік Америкада, ал фотолар мен музыканың көшірмелері басқа елдерде де сақталуы мүмкін.</p></section>
+<section class="data-topic" aria-labelledby="kk-others"><h2 id="kk-others">Басқа сервистер</h2><p>Сайттың қаріптері Google серверлерінен жүктеледі, сондықтан Google келушінің IP-мекенжайын көреді. 2ГИС пен Google карталары, WhatsApp және Telegram тек өзіңіз басқанда ашылады. Әрі қарай сол сервистердің ережелері қолданылады.</p></section>
+<section class="data-topic" aria-labelledby="kk-delete"><h2 id="kk-delete">Деректерді қалай өзгертуге немесе өшіруге болады</h2><ul>
+<li>Браузердегі нобай: браузер баптауларында осы сайттың деректерін өшіріңіз. Одан кейін нобайды қалпына келтіру мүмкін емес.</li>
+<li>Сервердегі шақыру: бізге WhatsApp немесе Telegram арқылы жазып, шақырудың сілтемесін жіберіңіз. Шақыру сіздікі екенін нақтылап, оны өтініммен, фотолармен, музыкамен және қонақтардың жауаптарымен бірге өшіреміз.</li>
+<li>Қонақ сол телефоннан, сол есіммен қайта жауап бере алады: жаңа жауап бұрынғысын алмастырады. Жауапты мүлде өшіру үшін бізге жазыңыз.</li>
+<li>Деректер өздігінен өшірілмейді: өзіңіз өшіруді сұрағанша сақталады.</li>
+</ul></section>
+</div>
+</div>
+<section class="support-page" data-support-contacts></section>
+<p class="updated by-language"><span lang="ru">Обновлено 25 декабря 2026 года</span><span lang="kk">2026 жылғы 25 желтоқсанда жаңартылды</span></p>
+</main>
+<script type="module" src="/support-contacts.js"></script></body></html>

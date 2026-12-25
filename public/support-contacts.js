@@ -35,13 +35,14 @@ export function orderMessage(invitation,order,design='',{reviewUrl='',price=orde
   ].filter(Boolean).join('\n');
 }
 
+// data-support-contacts="both": страница не знает языка гостя и показывает оба.
 export function mountSupportContacts(host){
-  host.classList.add('support-contacts');
+  const both=host.dataset.supportContacts==='both';host.classList.add('support-contacts');
   host.innerHTML='<h2></h2><p></p><div class="support-links"><a data-messenger="whatsapp" target="_blank" rel="noopener noreferrer"></a><a data-messenger="telegram" target="_blank" rel="noopener noreferrer"></a></div>';
   const render=()=>{
-    const kz=document.documentElement.lang==='kk',links=messengerLinks(kz?'Сәлеметсіз бе! Шақыру жасауға көмек керек.':'Здравствуйте! Нужна помощь с приглашением.');
-    host.querySelector('h2').textContent=kz?'Көмек керек пе?':'Нужна помощь?';
-    host.querySelector('p').textContent=kz?'Шақыру немесе тапсырыс туралы сұрағыңызды жазыңыз.':'Напишите по вопросам приглашения или заказа.';
+    const kz=document.documentElement.lang==='kk',t=(ru,kk)=>both?kk+' / '+ru:kz?kk:ru,links=messengerLinks(t('Здравствуйте! Нужна помощь с приглашением.','Сәлеметсіз бе! Шақыру жасауға көмек керек.'));
+    host.querySelector('h2').textContent=t('Нужна помощь?','Көмек керек пе?');
+    host.querySelector('p').textContent=t('Напишите по вопросам приглашения или заказа.','Шақыру немесе тапсырыс туралы сұрағыңызды жазыңыз.');
     for(const name of ['whatsapp','telegram'])decorateMessengerLink(host.querySelector(`[data-messenger="${name}"]`),name,links[name],kz);
   };
   render();new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});

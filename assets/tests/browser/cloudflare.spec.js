@@ -76,6 +76,17 @@ test('same names receive separate addresses, link preview shows the photo',async
   expect((await cover.body()).equals(Buffer.from(photo.split(',')[1],'base64'))).toBe(true);
 });
 
+test('open pages, icons and a wrong address are served by the Worker',async()=>{
+  const headers={accept:'text/html'};
+  for(const url of ['/','/create','/privacy']){
+    const r=await request.get(url,{headers}),html=await r.text();expect(r.status(),url).toBe(200);
+    expect(html).toContain('<meta property="og:image" content="https://invite.example/images/share.jpg">');expect(html).not.toContain('SITE_META');
+  }
+  for(const url of ['/images/share.jpg','/favicon.ico','/favicon.svg','/apple-touch-icon.png'])expect((await request.get(url)).status(),url).toBe(200);
+  for(const url of ['/net-takogo','/i/'+'f'.repeat(32),'/cut/link']){const r=await request.get(url,{headers});expect(r.status(),url).toBe(404);expect(await r.text()).toContain('Страница не найдена')}
+  expect((await json(await request.get('/api/none',{headers}),404)).error).toBeTruthy();
+});
+
 test('uploaded music plays with range requests used by Safari',async()=>{
   const i=await create(),wav=Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),crypto.randomBytes(2_000_000)]);
   const {url}=await json(await request.post('/api/upload-audio',{headers:i.headers,data:{inv:i.id,name:'song.wav',data:'data:audio/wav;base64,'+wav.toString('base64')}}));

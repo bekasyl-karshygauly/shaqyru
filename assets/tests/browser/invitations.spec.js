@@ -24,9 +24,10 @@ test("Mobile preview is visible and full preview works",async({page})=>{
   await preview.screenshot({path:"test-results/mobile-preview.png",fullPage:true});
 });
 test("Unpaid guest page never falls back to locally saved data",async({page})=>{
-  await page.goto("/create");await page.locator("#names").fill("Секретный черновик");
+  await page.goto("/create");await page.locator("#tab-sec-data").click();await page.locator("#names").fill("Секретный черновик");
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem("shq"))).toContain("Секретный черновик");
   await page.route("**/api/i/**",r=>r.fulfill({status:402,json:{error:"Доступ только после оплаты"}}));
-  await page.goto("/i/12345678?payment=success");await expect(page.locator("body")).toContainText("Доступ только после оплаты");
+  await page.goto("/i/12345678?payment=success");await expect(page.getByRole("alert")).toContainText("Приглашение ещё не опубликовано");
   await expect(page.locator(".inv")).toHaveCount(0);await expect(page.locator("body")).not.toContainText("Секретный черновик");
 });
 test("Payment is unavailable without merchant account and contains no card fields",async({page})=>{

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { clean, TIER, PRICE } from "./validate.js";
 import { paymentConfig, validResult, verifySignature, resultXml } from "./payments.js";
 import { passwordHash, passwordMatches, guestToken, guestAllowed, isClosed } from "./invitation-access.js";
-import { shareTags, shareImage } from "./share-image.js";
+import { shareTags, shareImage, siteTags, publicOrigin } from "./share-image.js";
 import { readFile } from "node:fs/promises";
 import { createRateLimiter } from "./rate-limits.js";
 import { updateInvitation, assertVersion, versionOf } from "./invitation-store.js";
@@ -67,15 +67,16 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
   app.use("/api/payments/result",express.urlencoded({extended:false,limit:"64kb",parameterLimit:80}));
   app.use((req,res,next)=>{if(/^\/(?:i\/|preview|admin|view\.html|admin\.html)/.test(req.path))res.set("X-Robots-Tag","noindex, nofollow, noarchive");next()});
   const h=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
-  if(page===readPage)app.use(express.static(path.join(root,"public")));
-  const sendPage=name=>h(async(req,res)=>res.type("html").send(await page(name)));
-  app.get(["/","/index.html"],sendPage("index.html"));
-  app.get("/create",sendPage("create.html"));
+  if(page===readPage)app.use(express.static(path.join(root,"public"),{index:false}));
+  const sendPage=(name,address)=>h(async(req,res)=>{const html=await page(name);res.type("html").send(address?html.replace("<!-- SITE_META -->",siteTags(env.PUBLIC_URL,address)):html)});
+  app.get(["/","/index.html"],sendPage("index.html","/"));
+  app.get("/create",sendPage("create.html","/create"));
+  app.get("/privacy",sendPage("privacy.html","/privacy"));
   app.get("/i/:id",async(req,res,next)=>{try{
-    const i=await inv(req.params.id);
-    const publicShare=i&&(await entitlement(i)).paid&&!isClosed(i)&&!i.data._access?.passwordHash;
+    const i=await inv(req.params.id);if(!i)return next();
+    const publicShare=(await entitlement(i)).paid&&!isClosed(i)&&!i.data._access?.passwordHash;
     const html=await page("view.html");
-    res.set("Cache-Control","no-store").type("html").send(html.replace("<!-- SHARE_META -->",shareTags(publicShare?i:null,env.PUBLIC_URL,i?await links.path(i.id):undefined,share.sized)));
+    res.set("Cache-Control","no-store").type("html").send(html.replace("<!-- SHARE_META -->",shareTags(publicShare?i:null,env.PUBLIC_URL,await links.path(i.id),share.sized)));
   }catch(e){try{res.set("Cache-Control","no-store").type("html").send(await page("view.html"))}catch(error){next(error)}}});
   app.get("/preview",sendPage("view.html"));
   app.get("/admin",sendPage("admin.html"));
@@ -112,12 +113,12 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     res.json(await links.ensure(i));
   }));
   app.get("/robots.txt",(req,res)=>{
-    let sitemap="";try{const u=new URL(env.PUBLIC_URL);if(u.protocol==="https:"&&!u.username&&!u.password)sitemap=`\nSitemap: ${u.origin}/sitemap.xml`}catch{}
-    res.type("text").send("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /preview\nDisallow: /view.html\nDisallow: /i/\nDisallow: /share/"+sitemap+"\n");
+    const origin=publicOrigin(env.PUBLIC_URL);
+    res.type("text").send("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /preview\nDisallow: /view.html\nDisallow: /i/\nDisallow: /share/"+(origin&&`\nSitemap: ${origin}/sitemap.xml`)+"\n");
   });
   app.get("/sitemap.xml",(req,res)=>{
-    let origin;try{const u=new URL(env.PUBLIC_URL);if(u.protocol!=="https:"||u.username||u.password)throw 0;origin=u.origin}catch{return res.status(503).type("text").send("Public URL is not configured")}
-    res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc></url></urlset>`);
+    const origin=publicOrigin(env.PUBLIC_URL);if(!origin)return res.status(503).type("text").send("Public URL is not configured");
+    res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["/","/create","/privacy"].map(p=>`<url><loc>${origin}${p}</loc></url>`).join("")}</urlset>`);
   });
   app.post("/api/inv",h(async(req,res)=>{
     const data={...clean(req.body?.data),_rev:rid(16)},id=rid(16),tok=rid(24),price=PRICE[TIER[data.dsg]];
@@ -229,10 +230,17 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     const html=await page('view.html');
     res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive'}).type('html').send(html.replace('<!-- SHARE_META -->',`<meta name="shq-invitation-id" content="${i.id}">`+shareTags(publicShare?i:null,env.PUBLIC_URL,'/'+req.params.slug,share.sized)));
   }));
+  // Неверная ссылка или сбой: человеку в браузере — страница на двух языках, программам — JSON.
+  const failed=async(req,res,status,body)=>{
+    res.status(status).set({"Cache-Control":"no-store","X-Robots-Tag":"noindex"});
+    if(req.method==="GET"&&!req.path.startsWith("/api/")&&String(req.get("accept")).includes("text/html"))try{return res.type("html").send(await page(status<500?"404.html":"unavailable.html"))}catch{}
+    res.json(body);
+  };
+  app.use(h((req,res)=>failed(req,res,404,{error:"Адрес не найден. Проверьте ссылку."})));
   app.use((err,req,res,next)=>{
     if((err.status||500)>=500)console.error(`Request failed: ${req.method} ${req.path} (${err.status||500})`);if(res.headersSent)return next(err);
     const status=err.status||500;
-    res.status(status).json({error:err.expose?err.message:status===413?"Файл или запрос слишком большой":status===400?"Некорректные данные запроса":[409,503].includes(status)?err.message:"Ошибка сервера. Попробуйте ещё раз.",...(err.version?{version:err.version}:{}),...(err.code==="EDIT_CONFLICT"?{conflict:true}:{})});
+    return failed(req,res,status,{error:err.expose?err.message:status===413?"Файл или запрос слишком большой":status===400?"Некорректные данные запроса":[409,503].includes(status)?err.message:"Ошибка сервера. Попробуйте ещё раз.",...(err.version?{version:err.version}:{}),...(err.code==="EDIT_CONFLICT"?{conflict:true}:{})});
   });return app;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
