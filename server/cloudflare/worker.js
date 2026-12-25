@@ -60,8 +60,8 @@ export default {
   },
   async scheduled(){
     await removeOrphans(env);
-    if(!env.PUBLIC_URL)return;
-    const {orderNotifications,clientNotifications}=build(env.PUBLIC_URL).locals;
-    await Promise.all([orderNotifications.runOnce(),clientNotifications.runOnce()]);
+    // Без PUBLIC_URL уведомления не отправляются: в них нужна ссылка на сайт.
+    const {forgetDeletedOrders,orderNotifications,clientNotifications}=build(env.PUBLIC_URL).locals;
+    await Promise.all([forgetDeletedOrders(),orderNotifications.runOnce(),clientNotifications.runOnce()]);
   },
 };

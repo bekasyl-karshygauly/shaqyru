@@ -17,7 +17,7 @@ async function fixture(){
   const publish=async i=>ok(`/api/admin/orders/${i.id}/publish`,{method:'POST',admin:true,body:{version:(await order(i)).version}});
   const music=async i=>(await ok('/api/upload-audio',{method:'POST',owner:i.tok,body:{inv:i.id,name:'song.wav',data:'data:audio/wav;base64,'+Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),crypto.randomBytes(20)]).toString('base64')}})).url;
   const remove=(i,version,options={admin:true})=>call('/api/admin/orders/'+i.id,{method:'DELETE',body:{version},...options});
-  return {call,ok,create,order,publish,music,remove,tables,storage,close:()=>new Promise(r=>server.close(r))};
+  return {app,call,ok,create,order,publish,music,remove,tables,storage,close:()=>new Promise(r=>server.close(r))};
 }
 
 test('only the organizer deletes an order and only its current version',async()=>{
@@ -67,12 +67,49 @@ test('the client deletes their own invitation at any stage, strangers and co-edi
     assert.equal(f.tables.shq_guests.length,1);assert.equal(f.storage.size,1);
 
     assert.deepEqual(await own(i,version),{status:200,body:{deleted:true}});
-    for(const [name,rows]of Object.entries(f.tables))assert.equal(rows.filter(row=>row.inv===i.id||row.id===i.id).length,0,name);
+    for(const [name,rows]of Object.entries(f.tables))if(name!=='shq_deleted_orders')assert.equal(rows.filter(row=>row.inv===i.id||row.id===i.id).length,0,name);
     assert.equal(f.storage.size,0,song);assert.equal((await f.call('/api/i/'+i.id)).status,404);
     const again=await own(i,version);assert.equal(again.status,404);assert.equal(again.body.missing,true);
     // Организатор с открытой заявкой понимает, куда она делась.
-    for(const [path,method]of [['','GET'],['/publish','POST'],['/quote','POST']]){const r=await f.call('/api/admin/orders/'+i.id+path,{method,admin:true,body:method==='GET'?undefined:{version,amount:5000}});assert.equal(r.status,404,path);assert.match(r.body.error,/клиент удалил приглашение/,path)}
+    for(const [path,method]of [['','GET'],['/publish','POST'],['/quote','POST']]){const r=await f.call('/api/admin/orders/'+i.id+path,{method,admin:true,body:method==='GET'?undefined:{version,amount:5000}});assert.equal(r.status,404,path);assert.equal(r.body.error,'Клиент удалил эту заявку вместе с приглашением.',path)}
   }finally{await f.close()}
+});
+
+test('the organizer sees which order its client deleted, without the contacts, for 30 days',async()=>{
+  const f=await fixture();try{
+    const own=async i=>f.ok('/api/inv/'+i.id,{method:'DELETE',owner:i.tok,body:{version:(await f.ok(`/api/inv/${i.id}/status`,{owner:i.tok})).version}});
+    const records=async()=>(await f.ok('/api/admin/deleted-orders',{admin:true})).items;
+    // Черновик без заявки организатор не видел, а о своём удалении знает сам.
+    await own(await f.create());const mine=await f.create();await f.remove(mine,(await f.order(mine)).version);assert.deepEqual(await records(),[]);
+
+    const i=await f.create(),contact={name:'Айгерім',phone:'+7 700 123 45 67',email:'client@example.com'};
+    const {version}=await f.ok(`/api/inv/${i.id}/order`,{method:'POST',owner:i.tok,body:{version:i.version,contact,note:'Перезвоните вечером'}});
+    await f.ok(`/api/admin/orders/${i.id}/workflow`,{method:'POST',admin:true,body:{version,archived:true}});await own(i);
+    const other=await f.create({names:''});await f.publish(other);await own(other);
+    const [newest,{submittedAt,deletedAt,...record}]=await records();
+    assert.deepEqual([newest.id,newest.names,newest.status],[other.id,'','published']);
+    assert.deepEqual(record,{id:i.id,names:'Арман & Айгерім',client:'Айгерім',status:'submitted',archived:true,price:2490});
+    assert.ok(Date.parse(submittedAt)<=Date.parse(deletedAt)&&Date.now()-Date.parse(deletedAt)<60000);
+    assert.doesNotMatch(JSON.stringify(f.tables.shq_deleted_orders),/700|example\.com|Перезвоните/);
+
+    for(const options of [{},{owner:i.tok},{admin:'wrong'}])for(const [path,method]of [['','GET'],['/'+i.id,'DELETE']])assert.equal((await f.call('/api/admin/deleted-orders'+path,{method,...options})).status,403);
+    for(let n=0;n<2;n++)await f.ok('/api/admin/deleted-orders/'+i.id,{method:'DELETE',admin:true});
+    assert.deepEqual((await records()).map(r=>r.id),[other.id]);
+    assert.match((await f.call('/api/admin/orders/'+i.id,{admin:true})).body.error,/Возможно, клиент удалил/);
+
+    const [kept]=f.tables.shq_deleted_orders,day=864e5;f.tables.shq_deleted_orders.push({...kept,id:'old',deleted_at:new Date(Date.now()-30*day-1000).toISOString()},{...kept,id:'recent',deleted_at:new Date(Date.now()-29*day).toISOString()});
+    await f.app.locals.forgetDeletedOrders();assert.deepEqual(f.tables.shq_deleted_orders.map(r=>r.id),[other.id,'recent']);
+  }finally{await f.close()}
+});
+
+test('without the table of deleted orders the client still deletes and the cabinet still opens',async()=>{
+  const f=await fixture(),{error}=console,log=[];try{
+    console.error=message=>log.push(message);f.tables.shq_deleted_orders=null;
+    const i=await f.create(),{version}=await f.order(i);assert.deepEqual(await f.ok('/api/inv/'+i.id,{method:'DELETE',owner:i.tok,body:{version}}),{deleted:true});
+    assert.equal(f.tables.shq_invitations.length,0);assert.equal(log.length,1);assert.match(log[0],/was not recorded/);
+    assert.deepEqual(await f.ok('/api/admin/deleted-orders',{admin:true}),{items:[]});assert.match((await f.call('/api/admin/orders/'+i.id,{admin:true})).body.error,/Возможно, клиент удалил/);
+    await f.app.locals.forgetDeletedOrders();
+  }finally{console.error=error;await f.close()}
 });
 
 test('the owner of a deleted invitation learns that it is gone, a stranger does not',async()=>{

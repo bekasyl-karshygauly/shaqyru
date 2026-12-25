@@ -6,8 +6,8 @@ const record=(id,names,extra={})=>({id,version:'version-1',guestPath:'/arman-aig
   order:{status:'submitted',submittedAt:'2026-10-26T08:00:00Z',contact:{name:'Клиент',email:'client@example.com'},note:'',price:2490,services:[],revisions:[],history:[],needsAgreement:false,quote:null,approval:null,...extra.order}});
 const published={status:'published',publishedAt:'2026-10-26T09:00:00Z'};
 
-async function cabinet(page,records,{open=records[0].id,path='/admin'}={}){
-  const state={records:new Map(records.map(r=>[r.id,r])),deletes:[],lists:[],answer:null};
+async function cabinet(page,records,{open=records[0].id,path='/admin',deleted=[]}={}){
+  const state={records:new Map(records.map(r=>[r.id,r])),deletes:[],lists:[],answer:null,deleted};
   state.success=(route,r,note='')=>{state.records.delete(r.id);return route.fulfill({json:{deleted:true,note}})};
   await page.route(/fonts\.(?:googleapis|gstatic)\.com/,route=>route.abort());
   await page.route('**/api/**',async route=>{
@@ -15,6 +15,12 @@ async function cabinet(page,records,{open=records[0].id,path='/admin'}={}){
     if(url.pathname==='/api/admin/list'){
       const offset=Number(url.searchParams.get('offset')),all=[...state.records.values()];state.lists.push(offset);
       return route.fulfill({json:{items:all.slice(offset,offset+20).map(r=>({id:r.id,names:r.data.names,order:r.order})),nextOffset:all.length>offset+20?offset+20:null}});
+    }
+    const noted=/^\/api\/admin\/deleted-orders(?:\/([a-f0-9]+))?$/.exec(url.pathname);
+    if(noted){
+      if(state.refuse)return state.refuse(route);
+      if(noted[1])state.deleted=state.deleted.filter(o=>o.id!==noted[1]);
+      return route.fulfill({json:noted[1]?{ok:true}:{items:state.deleted}});
     }
     if(url.pathname==='/api/admin/statistics')return route.fulfill({json:{total:state.records.size,published:0,archived:0,agreed_amount:0,by_status:state.records.size?{submitted:state.records.size}:{},designs:[]}});
     if(!id)return route.fulfill({json:{}});
@@ -116,6 +122,45 @@ test('Deleting the only order of the second page returns to the first one',async
   const state=await cabinet(page,many,{open:null});await page.locator('#admin-next').click();await expect(page.locator('.order-item')).toHaveCount(1);
   await page.locator('.order-item button').click();await ask(page);await confirm(page).click();
   await expect(page.locator('.order-item')).toHaveCount(20);await expect(page.locator('.order-removed')).toContainText('«Заявка 21» удалено');await expect(page.locator('#admin-range')).toHaveText('1–20');expect(state.lists.at(-1)).toBe(0);
+});
+
+const byClient=(n,extra={})=>({id:String(n).repeat(8),names:'Приглашение '+n,client:'Айгерім',status:'published',archived:false,price:2490,submittedAt:'2026-12-12T08:00:00Z',deletedAt:'2026-12-25T13:10:00Z',...extra});
+const block=page=>page.locator('#admin-deleted'),dismiss=(page,n)=>block(page).locator(`[data-deleted="${String(n).repeat(8)}"] button`);
+
+test('Orders deleted by clients stand above the others until the organizer removes them',async({page})=>{
+  await page.setViewportSize({width:320,height:568});
+  const state=await cabinet(page,[record(first,'Арман & Айгерім')],{open:null,deleted:[byClient(1,{names:'Н'.repeat(80),client:'К'.repeat(80)}),byClient(2,{names:'',client:'',status:'submitted',archived:true,price:null,submittedAt:null})]});
+  await expect(block(page).locator('h2')).toHaveText('Клиенты удалили заявки: 2');await expect(block(page)).toContainText('исчезнет через 30 дней');
+  expect((await page.locator('#admin-orders>*').first().getAttribute('id'))).toBe('admin-deleted');
+  await expect(block(page).locator('li').nth(0)).toContainText(/До удаления: Опубликовано · 2\s490 ₸Отправлено 12\.12\.2026 · Удалено 25\.12\.2026, \d\d:10/);
+  await expect(block(page).locator('li').nth(1)).toContainText(/Приглашение без имёнКлиент: имя не указаноДо удаления: Новая заявка · АрхивУдалено 25/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  for(const target of [dismiss(page,1),block(page).locator('summary')])expect((await target.boundingBox()).height).toBeGreaterThanOrEqual(44);
+
+  await expect(dismiss(page,2)).toHaveAccessibleName('Убрать запись: Приглашение без имён');
+  await dismiss(page,1).click();await expect(block(page).locator('h2')).toHaveText('Клиент удалил заявку');await expect(dismiss(page,2)).toBeFocused();
+  // Ответ на проверку, отправленную раньше, не возвращает убранную запись.
+  state.deleted.push(byClient(1));await page.locator('#admin-refresh').click();await expect(page.locator('#admin-status')).toHaveText('Список обновлён');await expect(block(page).locator('li')).toHaveCount(1);
+  await dismiss(page,2).click();await expect(block(page)).toBeHidden();await expect(page.locator('#admin-refresh')).toBeFocused();
+});
+
+test('New records arrive without losing the place, many of them are folded',async({page})=>{
+  const state=await cabinet(page,[record(first,'Арман & Айгерім')],{open:null,deleted:[1,2,3,4].map(n=>byClient(n))});
+  await expect(block(page).locator('h2')).toHaveText('Клиенты удалили заявки: 4');await expect(dismiss(page,1)).toBeHidden();
+  await block(page).locator('summary').click();await dismiss(page,3).focus();
+  state.deleted=[byClient(5),...state.deleted];await page.locator('#admin-refresh').evaluate(button=>button.click());
+  await expect(block(page).locator('h2')).toHaveText('Клиенты удалили заявки: 5');await expect(dismiss(page,3)).toBeFocused();
+});
+
+test('A record that could not be removed stays, and a failed check is reported',async({page})=>{
+  const state=await cabinet(page,[record(first,'Арман & Айгерім')],{open:null,deleted:[byClient(1)]});
+  state.refuse=route=>route.fulfill({status:503,json:{error:'База данных не отвечает'}});
+  await dismiss(page,1).click();await expect(block(page).getByRole('alert')).toHaveText('База данных не отвечает');await expect(dismiss(page,1)).toBeEnabled();await expect(dismiss(page,1)).toBeFocused();
+  await page.locator('#admin-refresh').click();await expect(page.locator('#admin-status')).toHaveText('Список обновлён. Не удалось проверить, удаляли ли клиенты заявки: нажмите «Обновить».');
+  await expect(page.locator('.order-item')).toHaveCount(1);await expect(dismiss(page,1)).toBeVisible();
+  state.refuse=null;await dismiss(page,1).click();await expect(block(page)).toBeHidden();
+  // Закрытый кабинет не оставляет на странице имён клиентов.
+  state.deleted=[byClient(2)];await page.locator('#admin-refresh').click();await expect(dismiss(page,2)).toBeVisible();await page.locator('#admin-lock').click();await expect(block(page).locator('li')).toHaveCount(0);
 });
 
 test('The confirmation fits a narrow phone with long names',async({page})=>{

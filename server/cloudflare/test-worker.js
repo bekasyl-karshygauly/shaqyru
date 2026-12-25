@@ -8,7 +8,7 @@ export default {...worker,async fetch(request,bindings,context){
   const {pathname}=new URL(request.url);
   if(pathname==='/__test/reset'){
     run++;
-    await env.DB.batch([env.DB.prepare('DELETE FROM shq_invitations'),env.DB.prepare('DELETE FROM shq_invitation_files'),env.DB.prepare("UPDATE shq_services SET enabled=1,price=CASE id WHEN 'urgent' THEN 1500 WHEN 'text' THEN 1000 ELSE 2000 END")]);
+    await env.DB.batch([env.DB.prepare('DELETE FROM shq_invitations'),env.DB.prepare('DELETE FROM shq_invitation_files'),env.DB.prepare('DELETE FROM shq_deleted_orders'),env.DB.prepare("UPDATE shq_services SET enabled=1,price=CASE id WHEN 'urgent' THEN 1500 WHEN 'text' THEN 1000 ELSE 2000 END")]);
     return Response.json({ok:true});
   }
   if(pathname==='/__test/schedule'){await worker.scheduled();return Response.json({ok:true})}

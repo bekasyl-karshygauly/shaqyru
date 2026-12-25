@@ -1,12 +1,21 @@
 import crypto from 'node:crypto';
 import {clean,PRICE,TIER} from './validate.js';
 import {assertVersion,deleteInvitation,updateInvitation,versionOf} from './invitation-store.js';
-import {orderView,logOrder,orderEstimate,checkPublication,problem,ORDER_GONE} from './order-domain.js';
+import {orderView,logOrder,orderEstimate,checkPublication,problem,orderGone} from './order-domain.js';
 import {mountOrderWorkflow} from './order-workflow.js';
 import {ORDER_STATUSES} from './public/order-model.js';
 import {clientNotificationPreferences} from './client-notification-preferences.js';
 export const publishedManually=i=>i.data?._order?.status==='published'&&!!i.data._order.publishedAt;
 export const orderForOwner=orderView;
+// Когда заявку удаляет клиент, организатору остаётся короткая запись без контактов, фото и ответов гостей.
+// Самого приглашения уже нет, поэтому сбой этой записи не отменяет удаление.
+export async function noteDeletedOrder(sb,{id,data}){
+  const o=data._order;if(!o)return;
+  await sb('/shq_deleted_orders',{method:'POST',body:{id,names:data.names||'',client:o.contact?.name||'',status:o.status||'submitted',archived:!!o.archivedAt,price:o.price??null,submitted_at:o.submittedAt||null,deleted_at:new Date().toISOString()}})
+    .catch(e=>console.error('Order deleted by its client was not recorded: '+e.message));
+}
+// Срок обещан клиентам на странице /privacy. Не получилось сейчас — удалит следующий запуск расписания.
+export const forgetDeletedOrders=sb=>sb('/shq_deleted_orders?deleted_at=lt.'+new Date(Date.now()-30*864e5).toISOString(),{method:'DELETE'}).catch(()=>{});
 export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNotifications,clientWhatsAppReady=async()=>false,links,removeFiles}){
   const admin=(req,res)=>{const a=Buffer.from(String(req.get('x-admin-key')||'')),b=Buffer.from(env.ADMIN_KEY||'');if(!b.length||a.length!==b.length||!crypto.timingSafeEqual(a,b)){res.status(403).json({error:'Нет доступа к кабинету'});return false}return true};
   mountOrderWorkflow(app,{sb,inv,own,admin,h,limit,clientNotifications});
@@ -40,7 +49,7 @@ export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNoti
     res.json({items:rows.slice(0,20).map(r=>({id:r.id,names:r.names,created:r.created,eventDate:r.eventDate,order:{status:r.orderStatus||'submitted',contact:r.orderContact||{},submittedAt:r.orderSubmitted,price:r.orderPrice,archivedAt:r.orderArchived}})),nextOffset:rows.length>20?offset+20:null});
   }));
   app.get('/api/admin/orders/:id',limit('admin-order-read',120,60000),h(async(req,res)=>{
-    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:ORDER_GONE});
+    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw await orderGone(sb,req.params.id);
     // Ответы и отзыв нужны, чтобы перед удалением показать, что именно исчезнет.
     const count=table=>sb(`/${table}?inv=eq.${i.id}&select=status`).catch(()=>null);
     const [guestPath,alerts,clientAlerts,guests,reviews]=await Promise.all([links.path(i.id),notifications?.forOrder(i.id),clientNotifications?.forOrder(i.id),count('shq_guests'),count('shq_reviews')]);
@@ -53,12 +62,21 @@ export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNoti
     // Записи уже нет, поэтому сбой хранилища файлов не отменяет удаление.
     res.json({deleted:true,note:await removeFiles(i.id)});
   }));
+  app.get('/api/admin/deleted-orders',limit('admin-deleted',120,60000),h(async(req,res)=>{
+    if(!admin(req,res))return;
+    // 404: на Supabase ещё не применена миграция с этой таблицей.
+    res.json({items:await sb('/shq_deleted_orders?select=id,names,client,status,archived,price,submittedAt:submitted_at,deletedAt:deleted_at&order=deleted_at.desc&limit=50').catch(e=>{if(e.databaseStatus===404)return [];throw e})});
+  }));
+  app.delete('/api/admin/deleted-orders/:id',limit('admin-dismiss',120,60000),h(async(req,res)=>{
+    if(!admin(req,res))return;
+    await sb('/shq_deleted_orders?id=eq.'+encodeURIComponent(req.params.id),{method:'DELETE'});res.json({ok:true});
+  }));
   app.get('/api/admin/notifications',limit('admin-notification-settings',60,60000),h(async(req,res)=>{if(!admin(req,res))return;res.json({...await notifications.status(),client:await clientNotifications?.status()})}));
   app.post('/api/admin/notifications/telegram/test',limit('telegram-test',3,60000),h(async(req,res)=>{if(!admin(req,res))return;res.json(await notifications.testTelegram())}));
-  app.post('/api/admin/orders/:id/notifications/retry',limit('admin-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:ORDER_GONE});await notifications.retry(i.id);res.json({ok:true})}));
-  app.post('/api/admin/orders/:id/client-notifications/retry',limit('client-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw problem(404,ORDER_GONE);await clientNotifications?.retry(i.id);res.json({ok:true})}));
+  app.post('/api/admin/orders/:id/notifications/retry',limit('admin-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw await orderGone(sb,req.params.id);await notifications.retry(i.id);res.json({ok:true})}));
+  app.post('/api/admin/orders/:id/client-notifications/retry',limit('client-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw await orderGone(sb,req.params.id);await clientNotifications?.retry(i.id);res.json({ok:true})}));
   app.post('/api/admin/orders/:id/publish',limit('admin-publish',30,60000),h(async(req,res)=>{
-    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:i?'Сначала клиент должен отправить заявку':ORDER_GONE});
+    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw i?problem(404,'Сначала клиент должен отправить заявку'):await orderGone(sb,req.params.id);
     if(publishedManually(i)){let link;try{link=await links.ensure(i)}catch{}return res.json({published:true,version:versionOf(i),order:orderForOwner(i),guestPath:link?.path||'/i/'+i.id})}
     assertVersion(i,req.body?.version);
     checkPublication(i);

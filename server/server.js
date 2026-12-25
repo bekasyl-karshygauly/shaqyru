@@ -1,5 +1,5 @@
 import {mountCollaborators} from './collaborators.js';
-import {mountOrders,publishedManually,orderForOwner} from './orders.js';
+import {mountOrders,publishedManually,orderForOwner,noteDeletedOrder,forgetDeletedOrders} from './orders.js';
 import {createOrderNotifications} from './order-notifications.js';
 import {createClientNotifications} from './client-notifications.js';
 import {createInvitationLinks} from './invitation-links.js';
@@ -116,6 +116,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
   mountCollaborators(app,{sb,inv,own,entitlement,h,limit:lim});
   const notifications=createOrderNotifications({env,sb,inv,fetchImpl});app.locals.orderNotifications=notifications;
   const clientNotifications=createClientNotifications({env,sb,inv,links,fetchImpl});app.locals.clientNotifications=clientNotifications;
+  app.locals.forgetDeletedOrders=()=>forgetDeletedOrders(sb);
   let clientReadiness={until:0,ready:false};
   async function clientWhatsAppReady(){if(!clientNotifications.config.configured||!clientNotifications.config.publicUrl)return false;if(clientReadiness.until>Date.now())return clientReadiness.ready;const status=await clientNotifications.status();clientReadiness={until:Date.now()+10000,ready:!!status.queueReady};return clientReadiness.ready}
   mountOrders(app,{env,sb,inv,own,h,limit:lim,notifications,clientNotifications,clientWhatsAppReady,links,removeFiles});
@@ -151,7 +152,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
   app.delete("/api/inv/:id",h(async(req,res)=>{
     const i=await own(req,res);if(!i)return;
     assertVersion(i,req.body?.version);
-    await deleteInvitation(sb,i);await removeFiles(i.id);res.json({deleted:true});
+    await deleteInvitation(sb,i);await Promise.all([noteDeletedOrder(sb,i),removeFiles(i.id)]);res.json({deleted:true});
   }));
   app.get("/api/inv/:id/status",h(async(req,res)=>{
     const i=await own(req,res);if(!i)return;const access=await entitlement(i);res.json({paid:access.paid,paidTier:access.tier,order:orderForOwner(i),price:i.price,data:clean(i.data),passwordSet:!!i.data._access?.passwordHash,version:versionOf(i),guestPath:access.paid?await links.path(i.id):null});
@@ -267,4 +268,5 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const port=Number(process.env.PORT)||3000,app=createApp();app.listen(port,()=>console.log(`Готово: http://localhost:${port}`));app.locals.orderNotifications.start();app.locals.clientNotifications.start();
+  void app.locals.forgetDeletedOrders();setInterval(app.locals.forgetDeletedOrders,864e5).unref();
 }

@@ -151,11 +151,12 @@ const traces=page=>page.evaluate(async()=>{
   return {drafts:await keys('shaqyru-library','drafts'),history:await keys('shaqyru-history','history'),variants:await keys('shq-design-compare','variants'),current:localStorage.getItem('shq'),copy:localStorage.getItem('shq-recovery')};
 });
 
+const ordered='заявка и история согласования; имена, статус и цену организатор видит ещё 30 дней';
 for(const [lang,text]of Object.entries({
   ru:{button:'Удалить приглашение',title:'Удалить приглашение «Арман & Айгерім»?',upcoming:'Праздник 15 июля 2099 г. ещё впереди',advice:'отметьте «Закрыть приглашение для гостей»',confirm:'Удалить навсегда',
-    lines:['тексты и оформление вместе с черновиком в этом браузере','заявка и история согласования','ответы гостей: 1','гости без ответа: 1','фотографии: 2','загруженная музыка','отзыв о заказе','гостевая ссылка']},
+    lines:['тексты и оформление вместе с черновиком в этом браузере',ordered,'ответы гостей: 1','гости без ответа: 1','фотографии: 2','загруженная музыка','отзыв о заказе','гостевая ссылка']},
   kz:{button:'Шақыруды өшіру',title:'«Арман & Айгерім» шақыруын өшіресіз бе?',upcoming:'Мереке әлі алда: 2099 жылғы 15 шілде.',advice:'«Қонақтарға шақыруды жабу» белгісін қойыңыз',confirm:'Біржола өшіру',
-    lines:['мәтіндер мен безендіру, осы браузердегі нобаймен бірге','өтінім мен келісу тарихы','қонақтардың жауаптары: 1','жауап бермеген қонақтар: 1','фотолар: 2','жүктелген музыка','тапсырыс туралы пікір','қонақтарға арналған сілтеме']},
+    lines:['мәтіндер мен безендіру, осы браузердегі нобаймен бірге','өтінім мен келісу тарихы; есімдер, күйі мен бағасы ұйымдастырушыда тағы 30 күн қалады','қонақтардың жауаптары: 1','жауап бермеген қонақтар: 1','фотолар: 2','жүктелген музыка','тапсырыс туралы пікір','қонақтарға арналған сілтеме']},
 }))test('the client deletes a published invitation in the editor together with its drafts, '+lang,async({page})=>{
   const content={names:'Арман & Айгерім',lang,photo:await store(),story:[{src:await store()}],date:'2099-07-15',time:'00:30'},i=await create(content),{url:mus}=await json(await upload(wav(),'audio/wav',{query:'?inv='+i.id,headers:i.headers}));
   const saved=await json(await request.put('/api/inv/'+i.id,{headers:i.headers,data:{version:i.version,data:{...content,mus,musTitle:'song'}}})),p=await publish({...i,version:saved.version}),other=await create({names:'Соседнее приглашение'});
@@ -180,13 +181,32 @@ for(const [lang,text]of Object.entries({
   await page.reload();await expect(notice).toBeHidden();
 });
 
+test('the cabinet shows the order its client deleted until the organizer removes the record',async({page})=>{
+  const i=await create(),other=await create({names:'Соседнее приглашение'});await publish(i);await publish(other);
+  await page.setViewportSize({width:390,height:844});await page.route(/fonts\./,route=>route.abort());await page.goto('/admin');await page.fill('#k','test-admin');await page.click('#ld');
+  await expect(page.locator('.order-item')).toHaveCount(2);const block=page.locator('#admin-deleted');await expect(block).toBeHidden();
+  const {version}=await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers}));await json(await request.delete('/api/inv/'+i.id,{headers:i.headers,data:{version}}));
+  // Список открыт давно: заявка в нём ещё есть, хотя клиент её уже удалил.
+  await page.locator(`[data-id="${i.id}"] button`).click();await expect(page.locator('.order-removed')).toHaveText('Клиент удалил эту заявку вместе с приглашением.');
+  await expect(block.locator('h2')).toHaveText('Клиент удалил заявку');await expect(block.locator('h3')).toHaveText(['Арман & Айгерім']);await expect(block).toContainText('Клиент: Тест');await expect(block).toContainText(/До удаления: Опубликовано · 2\s490 ₸/);
+  expect(await sql('SELECT names,client,status,archived,price FROM shq_deleted_orders')).toEqual([{names:'Арман & Айгерім',client:'Тест',status:'published',archived:0,price:2490}]);
+
+  await block.getByRole('button').click();await expect(block).toBeHidden();expect(await sql('SELECT id FROM shq_deleted_orders')).toEqual([]);
+  await page.reload();await page.fill('#k','test-admin');await page.click('#ld');await expect(page.locator('#admin-status')).toHaveText('Список обновлён');await expect(page.locator('.order-item')).toHaveCount(1);await expect(block).toBeHidden();
+});
+
+test('the schedule removes records of deleted orders after 30 days',async()=>{
+  const day=864e5;for(const [id,age]of [['old',30*day+60000],['recent',29*day]])await sql("INSERT INTO shq_deleted_orders(id,names,client,status,deleted_at) VALUES(?1,'Той','Клиент','ready',?2)",id,new Date(Date.now()-age).toISOString());
+  await json(await request.post('/__test/schedule'));expect(await sql('SELECT id FROM shq_deleted_orders')).toEqual([{id:'recent'}]);
+});
+
 test('nothing is saved while the client decides, and a change made meanwhile is shown before deletion',async({page})=>{
   const i=await create({photo:await store()}),o=await json(await request.post(`/api/inv/${i.id}/order`,{headers:i.headers,data:{version:i.version,contact:{name:'Тест',phone:'+77001234567'}}}));await edit(page,i);
   const saves=[];page.on('request',r=>{if(r.method()==='PUT')saves.push(r.postDataJSON().data.names)});
   // Окно открыто сразу после правки, раньше автосохранения.
   await page.locator('#names').evaluate(input=>{input.value='Асель & Данияр';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#delete-invitation').click()});await expect(page.locator('#delete-confirm')).toBeEnabled();
-  await expect(page.locator('#delete-title')).toHaveText('Удалить приглашение «Асель & Данияр»?');expect(await lines(page)).toEqual(['тексты и оформление вместе с черновиком в этом браузере','заявка и история согласования','фотографии: 1']);
-  await expect(page.locator('#delete-upcoming')).toBeHidden();await expect(page.locator('#delete-warning')).toHaveText('Восстановить их будет нельзя. Заявка исчезнет и у организатора. Если вы отменяете заказ, предупредите его.');
+  await expect(page.locator('#delete-title')).toHaveText('Удалить приглашение «Асель & Данияр»?');expect(await lines(page)).toEqual(['тексты и оформление вместе с черновиком в этом браузере',ordered,'фотографии: 1']);
+  await expect(page.locator('#delete-upcoming')).toBeHidden();await expect(page.locator('#delete-warning')).toHaveText('Восстановить их будет нельзя.');
   await page.waitForTimeout(1200);expect(saves).toEqual([]);
   await page.locator('#delete-cancel').click();await expect(page.locator('#save-status')).toContainText('✓');expect(saves).toEqual(['Асель & Данияр']);
 

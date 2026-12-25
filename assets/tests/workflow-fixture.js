@@ -5,6 +5,7 @@ export function workflowFixture({env={}}={}){
   const value=(row,key)=>key.split(/->>?/).reduce((v,k)=>v?.[k],row);
   tables.shq_invitation_slugs=[];
   tables.shq_client_notifications=[];
+  tables.shq_deleted_orders=[];
   const storage=new Set();
   const fetchImpl=async(url,options={})=>{
     const u=new URL(url),object=u.pathname.split('/storage/v1/object/')[1];
@@ -21,15 +22,15 @@ export function workflowFixture({env={}}={}){
       return Response.json(row.slug);
     }
     if(name==='shq_order_statistics'){const orders=tables.shq_invitations.filter(i=>i.data._order).map(i=>i.data._order);return Response.json([{total:orders.length,published:orders.filter(o=>o.publishedAt).length,archived:orders.filter(o=>o.archivedAt).length,agreed_amount:orders.reduce((n,o)=>n+(o.approval?.price||0),0),by_status:Object.fromEntries([...new Set(orders.map(o=>o.status))].map(s=>[s,orders.filter(o=>o.status===s).length])),designs:[]}])}
-    const rows=tables[name];if(!rows)throw Error('Unexpected database request '+name);
-    const found=rows.filter(row=>[...u.searchParams].every(([key,filter])=>{if(['select','order','limit','offset','on_conflict'].includes(key))return true;const v=value(row,key);if(filter==='is.null')return v==null;if(filter==='not.is.null')return v!=null;if(filter.startsWith('eq.'))return String(v)===filter.slice(3);return true}));
+    const rows=tables[name];if(rows===null)return Response.json({code:'PGRST205'},{status:404});if(!rows)throw Error('Unexpected database request '+name);
+    const found=rows.filter(row=>[...u.searchParams].every(([key,filter])=>{if(['select','order','limit','offset','on_conflict'].includes(key))return true;const v=value(row,key);if(filter==='is.null')return v==null;if(filter==='not.is.null')return v!=null;if(filter.startsWith('eq.'))return String(v)===filter.slice(3);if(filter.startsWith('lt.'))return String(v)<filter.slice(3);return true}));
     if(options.method==='POST'){
       const inserted=(Array.isArray(body)?body:[body]).map(row=>({created:new Date().toISOString(),...structuredClone(row)}));
       for(const row of inserted){const pk=name==='shq_reviews'?'inv':name==='shq_guests'?'code':'id',old=rows.find(x=>x[pk]===row[pk]);if(old&&options.prefer?.includes('merge'))Object.assign(old,row);else if(old&&name==='shq_reviews')return Response.json({error:'duplicate'},{status:409});else rows.push(row)}return Response.json(inserted);
     }
     if(options.method==='DELETE'){
       const remove=(list,gone)=>list.splice(0,list.length,...list.filter(row=>!gone(row)));
-      remove(rows,row=>found.includes(row));if(name==='shq_invitations')for(const list of Object.values(tables))remove(list,row=>found.some(i=>i.id===row.inv));
+      remove(rows,row=>found.includes(row));if(name==='shq_invitations')for(const list of Object.values(tables).filter(Boolean))remove(list,row=>found.some(i=>i.id===row.inv));
       return Response.json(structuredClone(found));
     }
     if(options.method==='PATCH'){found.forEach(row=>Object.assign(row,structuredClone(body)));return Response.json(structuredClone(found))}

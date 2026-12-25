@@ -13,11 +13,12 @@ const T={
   shq_reviews:{cols:'inv name rating text status version created_at published_at',json:[],bool:[]},
   shq_order_notifications:{cols:'id inv revision channel kind payload status attempts available_at locked_until lease provider_id last_error created_at sent_at',json:['payload'],bool:[]},
   shq_client_notifications:{cols:'id inv revision channel order_status recipient consented_at status attempts available_at locked_until lease provider_id last_error created_at sent_at',json:[],bool:[]},
+  shq_deleted_orders:{cols:'id names client status archived price submitted_at deleted_at',json:[],bool:['archived']},
 };
 for(const t of Object.values(T))t.cols=new Set(t.cols.split(' '));
 const bad=message=>Object.assign(new Error(message),{status:400});
 const now=(shift=0)=>new Date(Date.now()+shift).toISOString();
-const OPS={eq:'=',neq:'<>'};
+const OPS={eq:'=',neq:'<>',lt:'<'};
 
 // "data->_order->>status" → SQL и способ чтения значения.
 function column(table,key){
@@ -33,7 +34,7 @@ function where(table,params,binds){
   const parts=[];
   for(const [key,filter]of params){
     if(['select','order','limit','offset','on_conflict'].includes(key))continue;
-    const c=column(table,key),m=/^(eq|neq)\.([\s\S]*)$/.exec(filter);
+    const c=column(table,key),m=/^(eq|neq|lt)\.([\s\S]*)$/.exec(filter);
     if(filter==='is.null'||filter==='not.is.null')parts.push(`${c.text||!c.json?c.sql:`nullif(${c.sql},'null')`} IS ${filter==='is.null'?'':'NOT '}NULL`);
     else if(m){binds.push(c.bool?(m[2]==='true'?1:0):m[2]);parts.push(`${c.sql} ${OPS[m[1]]} ?${binds.length}`)}
     else throw bad('Unsupported filter '+key);
