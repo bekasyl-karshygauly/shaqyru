@@ -27,31 +27,31 @@ async function cabinet(page,records,{open=records[0].id,path='/admin'}={}){
   if(open){await page.locator(`[data-id="${open}"] button`).click();await expect(page.locator('#admin-detail')).toBeVisible()}
   return state;
 }
-const ask=page=>page.locator('#admin-delete').click(),confirm=page=>page.locator('#admin-delete-confirm'),dialog=page=>page.locator('#admin-delete-dialog');
-const contents=page=>page.locator('#admin-delete-contents li').allTextContents();
+const ask=page=>page.locator('#admin-delete').click(),confirm=page=>page.locator('#delete-confirm'),dialog=page=>page.locator('#delete-dialog');
+const contents=page=>page.locator('#delete-contents li').allTextContents();
 
 test.beforeEach(({page})=>page.emulateMedia({reducedMotion:'reduce'}));
 
 test('The confirmation names everything that disappears and cancelling keeps the order',async({page})=>{
   const file=n=>`/uploads/${String(n).repeat(64)}.jpg`;
   const state=await cabinet(page,[record(first,'Арман & Айгерім',{review:'approved',order:{...published,approval:{price:5000}},data:{photo:file(1),introPhoto:file(2),cover:'/covers/1.jpg',story:[{src:file(1)},{src:file(3)}],mus:`/uploads/${first}_${'c'.repeat(16)}.mp3`}})]);
-  await ask(page);await expect(dialog(page)).toBeVisible();await expect(page.locator('#admin-delete-cancel')).toBeFocused();
-  await expect(page.locator('#admin-delete-title')).toHaveText('Удалить приглашение «Арман & Айгерім»?');
-  expect((await contents(page)).map(line=>line.replace(/\s/g,' '))).toEqual(['заявка клиента и история согласования','согласованная стоимость в статистике: 5 000 ₸','ответы гостей: 7','гости без ответа: 2','фотографии: 3','загруженная музыка','отзыв клиента, он исчезнет и с главной страницы','гостевая ссылка']);
+  await ask(page);await expect(dialog(page)).toBeVisible();await expect(page.locator('#delete-cancel')).toBeFocused();
+  await expect(page.locator('#delete-title')).toHaveText('Удалить приглашение «Арман & Айгерім»?');
+  expect((await contents(page)).map(line=>line.replace(/\s/g,' '))).toEqual(['заявка клиента и история согласования','согласованная стоимость в статистике: 5 000 ₸','ответы гостей: 7','гости без ответа: 2','фотографии: 3','загруженная музыка','отзыв о заказе, он исчезнет и с главной страницы','гостевая ссылка']);
   // Дата берётся по часовому поясу праздника, а не компьютера организатора.
-  await expect(page.locator('#admin-delete-upcoming')).toContainText('Праздник 15 июля 2099');
-  await expect(page.locator('#admin-delete-warning')).toContainText('перенесите его в архив');
+  await expect(page.locator('#delete-upcoming')).toContainText('Праздник 15 июля 2099');
+  await expect(page.locator('#delete-warning')).toContainText('перенесите его в архив');
   await page.keyboard.press('Escape');await expect(dialog(page)).toBeHidden();await expect(page.locator('#admin-detail')).toBeVisible();await expect(page.locator('#admin-delete')).toBeFocused();
-  await ask(page);await page.locator('#admin-delete-cancel').click();await expect(dialog(page)).toBeHidden();
+  await ask(page);await page.locator('#delete-cancel').click();await expect(dialog(page)).toBeHidden();
   expect(state.deletes).toEqual([]);expect(state.records.size).toBe(1);
 });
 
 test('Drafts and archived orders show only what they contain',async({page})=>{
   await cabinet(page,[record(first,'',{guests:{total:0,answered:0},order:{archivedAt:'2026-10-27T08:00:00Z'}}),record(second,'Другая',{guests:null})]);
-  await ask(page);await expect(page.locator('#admin-delete-title')).toHaveText('Удалить приглашение?');
+  await ask(page);await expect(page.locator('#delete-title')).toHaveText('Удалить приглашение?');
   expect(await contents(page)).toEqual(['заявка клиента и история согласования']);
-  await expect(page.locator('#admin-delete-upcoming')).toBeHidden();await expect(page.locator('#admin-delete-warning')).toHaveText('Восстановить их будет нельзя.');
-  await page.locator('#admin-delete-cancel').click();await page.locator('#admin-close').click();
+  await expect(page.locator('#delete-upcoming')).toBeHidden();await expect(page.locator('#delete-warning')).toHaveText('Восстановить их будет нельзя.');
+  await page.locator('#delete-cancel').click();await page.locator('#admin-close').click();
   await page.locator(`[data-id="${second}"] button`).click();await ask(page);
   expect(await contents(page)).toEqual(['заявка клиента и история согласования','ответы гостей']);
 });
@@ -79,7 +79,7 @@ test('An invitation changed meanwhile is shown again before it can be deleted',a
   await ask(page);const r=state.records.get(first);r.version='version-2';r.guests={total:10,answered:10};
   state.answer=(route,current)=>route.request().postDataJSON().version===current.version?state.success(route,current):route.fulfill({status:409,json:{error:'Конфликт',conflict:true}});
   await confirm(page).click();
-  await expect(page.locator('#admin-delete-error')).toContainText('Приглашение только что изменилось');await expect(page.locator('#admin-delete-error')).toBeInViewport();
+  await expect(page.locator('#delete-error')).toContainText('Приглашение только что изменилось');await expect(page.locator('#delete-error')).toBeInViewport();
   expect(await contents(page)).toContain('ответы гостей: 10');expect(state.records.size).toBe(1);
   await confirm(page).click();await expect(page.locator('.order-removed')).toHaveText('Приглашение «Арман & Айгерім» удалено.');
   expect(state.deletes.map(d=>d.version)).toEqual(['version-1','version-2']);await expect(page.locator('#ls')).toContainText('Заявок пока нет');
@@ -89,12 +89,26 @@ test('After a lost answer the same button finds out whether the invitation is go
   const state=await cabinet(page,[record(first,'Арман & Айгерім'),record(second,'Другая заявка')]);
   state.answer=route=>{state.records.delete(first);return route.abort()};
   await ask(page);await confirm(page).click();
-  await expect(page.locator('#admin-delete-error')).toHaveText('Сервер не подтвердил удаление. Нажмите «Удалить навсегда» ещё раз.');await expect(confirm(page)).toBeFocused();
+  await expect(page.locator('#delete-error')).toHaveText('Сервер не подтвердил удаление. Нажмите «Удалить навсегда» ещё раз.');await expect(confirm(page)).toBeFocused();
   state.answer=null;await confirm(page).click();await expect(page.locator('.order-removed')).toHaveText('Приглашение «Арман & Айгерім» уже было удалено.');await expect(page.locator('.order-item')).toHaveCount(1);
-  await page.locator('.order-item button').click();await ask(page);await expect(page.locator('#admin-delete-error')).toBeEmpty();
-  state.answer=route=>route.fulfill({status:403,json:{error:'Нет доступа к кабинету'}});await confirm(page).click();await expect(page.locator('#admin-delete-error')).toHaveText('Нет доступа к кабинету');await expect(page.locator('.order-removed')).toHaveCount(0);
+  await page.locator('.order-item button').click();await ask(page);await expect(page.locator('#delete-error')).toBeEmpty();
+  state.answer=route=>route.fulfill({status:403,json:{error:'Нет доступа к кабинету'}});await confirm(page).click();await expect(page.locator('#delete-error')).toHaveText('Нет доступа к кабинету');await expect(page.locator('.order-removed')).toHaveCount(0);
   // Удалена последняя заявка: в пустом кабинете остаются понятные тексты.
   state.answer=null;await confirm(page).click();await expect(page.locator('.order-item')).toHaveCount(0);await expect(page.locator('#admin-statistics-status')).toHaveText('Согласованная стоимость не означает получение оплаты.');
+});
+
+test('An order deleted by the client is explained in its place instead of opening',async({page})=>{
+  await page.setViewportSize({width:390,height:664});
+  const state=await cabinet(page,[record(second,'Другая заявка'),record(first,'Арман & Айгерім'),record('cccccccc','Третья заявка')],{open:null});state.records.delete(first);
+  await page.locator(`[data-id="${first}"] button`).click();const result=page.locator('.order-removed');
+  await expect(result).toHaveText('Заявка не найдена');await expect(page.locator('#admin-status')).toHaveText('Список обновлён');await expect(result).toBeFocused();await expect(result).toBeInViewport();await expect(page.locator('#admin-detail')).toBeHidden();
+  expect(await page.locator('#ls>*').evaluateAll(rows=>rows.map(row=>row.dataset.id||'removed'))).toEqual([second,'removed','cccccccc']);
+  await page.locator(`[data-id="${second}"] button`).click();await expect(page.locator('#admin-detail')).toBeVisible();await expect(result).toHaveCount(0);
+});
+
+test('A notification link to a deleted order explains where it went',async({page})=>{
+  await cabinet(page,[record(second,'Другая заявка')],{open:null,path:'/admin#order='+first});
+  await expect(page.locator('.order-removed')).toHaveText('Заявка не найдена');await expect(page.locator('.order-item')).toHaveCount(1);await expect(page.locator('#admin-detail')).toBeHidden();
 });
 
 test('Deleting the only order of the second page returns to the first one',async({page})=>{
@@ -108,6 +122,6 @@ test('The confirmation fits a narrow phone with long names',async({page})=>{
   await page.setViewportSize({width:320,height:568});
   await cabinet(page,[record(first,'Н'.repeat(80),{order:published})]);await ask(page);
   expect(await dialog(page).evaluate(d=>d.scrollWidth-d.clientWidth)).toBeLessThanOrEqual(0);
-  for(const id of ['#admin-delete-confirm','#admin-delete-cancel'])expect((await page.locator(id).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  for(const id of ['#delete-confirm','#delete-cancel'])expect((await page.locator(id).boundingBox()).height).toBeGreaterThanOrEqual(44);
   await confirm(page).scrollIntoViewIfNeeded();await expect(confirm(page)).toBeInViewport();
 });

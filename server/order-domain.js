@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import {clean,PRICE,TIER} from './validate.js';
 export const problem=(status,message)=>Object.assign(new Error(message),{status,expose:true});
+// Клиент может удалить приглашение, пока организатор работает с заявкой.
+export const ORDER_GONE='Заявка не найдена. Возможно, клиент удалил приглашение.';
 export const contentHash=data=>crypto.createHash('sha256').update(JSON.stringify(clean(data))).digest('hex');
 export const servicesHash=services=>crypto.createHash('sha256').update(JSON.stringify(services||[])).digest('hex');
 export function logOrder(order,actor,action,details={}){return {...order,history:[...(order.history||[]),{id:crypto.randomUUID(),at:new Date().toISOString(),actor,action,...details}]}}

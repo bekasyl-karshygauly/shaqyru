@@ -1,6 +1,7 @@
 import {mountAccount,uploadDraft,cloudVersions} from './account-client.js';
 import {listDrafts,saveDraft,draftKey,copyDraft} from './draft-store.js';
 const list=document.querySelector('#draft-list'),status=document.querySelector('#library-status'),search=document.querySelector('#library-search');let rows=[],accountSession=null,versions=new Map();
+if(location.hash==='#deleted'){document.querySelector('#library-notice').hidden=false;history.replaceState(null,'',location.pathname)}
 async function loadRows(){const snapshot=accountSession?.user?cloudVersions(accountSession.user.id):new Map();rows=(await listDrafts()).sort((a,b)=>b.updated-a.updated);versions=snapshot;}
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const error=e=>{status.textContent='Не удалось выполнить действие: '+e.message};
@@ -13,6 +14,8 @@ function render(){list.replaceChildren();const term=search.value.trim().toLocale
   }
 }
 search.oninput=render;
+// Кнопка «Назад» может показать прежнюю страницу из памяти браузера, а приглашение уже изменили или удалили.
+addEventListener('pageshow',async event=>{if(event.persisted)try{await loadRows();render()}catch(e){error(e)}});
 document.querySelector('#new-draft').onclick=async e=>{e.target.disabled=true;try{const key=draftKey();await saveDraft(key,{lang:'ru',_dirty:true});location.assign('/create?draft='+key)}catch(err){error(err);e.target.disabled=false}};
 try{const raw=localStorage.getItem('shq');if(raw){const data=JSON.parse(raw);if(data&&typeof data==='object'&&!Array.isArray(data)){const key=draftKey(data._localKey);await saveDraft(key,data);localStorage.setItem('shq',JSON.stringify({...data,_localKey:key}))}}rows=(await listDrafts()).sort((a,b)=>b.updated-a.updated);render()}catch(e){error(e)}
 

@@ -15,7 +15,7 @@ import { passwordHash, passwordMatches, guestToken, guestAllowed, isClosed } fro
 import { shareTags, shareImage, siteTags, publicOrigin } from "./share-image.js";
 import { readFile } from "node:fs/promises";
 import { createRateLimiter } from "./rate-limits.js";
-import { updateInvitation, assertVersion, versionOf } from "./invitation-store.js";
+import { updateInvitation, deleteInvitation, assertVersion, versionOf } from "./invitation-store.js";
 import { AUDIO_LIMIT, audioExtension } from "./media-types.js";
 
 // Workers has no module files on disk; there the page and share options supply them.
@@ -63,6 +63,7 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     ["POST",/^\/api\/inv$/,"create",20,3600e3],
     ["PUT",/^\/api\/inv\/[^/]+$/,"edit",300,60000],
     ["PUT",/^\/api\/inv\/[^/]+\/password$/,"password",10,60000],
+    ["DELETE",/^\/api\/inv\/[^/]+$/,"delete",30,60000],
     ["POST",/^\/api\/i\/[^/]+\/unlock$/,"unlock",10,60000],
     ["POST",/^\/api\/inv\/[^/]+\/guests$/,"add-guests",30,3600e3],
     ["POST",/^\/api\/upload-audio$/,"upload",15,3600e3],
@@ -145,6 +146,12 @@ export function createApp({ env = process.env, fetchImpl = fetch, page = readPag
     if(access.tier&&TIER[data.dsg]>access.tier)return res.status(402).json({error:"Этот дизайн дороже оплаченного. Выберите оплаченный уровень."});
     data._access=i.data._access||{};data._sharing=i.data._sharing||[];if(i.data._order)data._order=i.data._order;
     const version=await updateInvitation(sb,i,data,{price:PRICE[TIER[data.dsg]]});res.json({paid:access.tier>=TIER[data.dsg],order:orderForOwner(i),version});
+  }));
+  // У соавтора свой ключ, поэтому удалить приглашение может только владелец.
+  app.delete("/api/inv/:id",h(async(req,res)=>{
+    const i=await own(req,res);if(!i)return;
+    assertVersion(i,req.body?.version);
+    await deleteInvitation(sb,i);await removeFiles(i.id);res.json({deleted:true});
   }));
   app.get("/api/inv/:id/status",h(async(req,res)=>{
     const i=await own(req,res);if(!i)return;const access=await entitlement(i);res.json({paid:access.paid,paidTier:access.tier,order:orderForOwner(i),price:i.price,data:clean(i.data),passwordSet:!!i.data._access?.passwordHash,version:versionOf(i),guestPath:access.paid?await links.path(i.id):null});

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {clean,PRICE,TIER} from './validate.js';
 import {assertVersion,deleteInvitation,updateInvitation,versionOf} from './invitation-store.js';
-import {orderView,logOrder,orderEstimate,checkPublication,problem} from './order-domain.js';
+import {orderView,logOrder,orderEstimate,checkPublication,problem,ORDER_GONE} from './order-domain.js';
 import {mountOrderWorkflow} from './order-workflow.js';
 import {ORDER_STATUSES} from './public/order-model.js';
 import {clientNotificationPreferences} from './client-notification-preferences.js';
@@ -40,7 +40,7 @@ export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNoti
     res.json({items:rows.slice(0,20).map(r=>({id:r.id,names:r.names,created:r.created,eventDate:r.eventDate,order:{status:r.orderStatus||'submitted',contact:r.orderContact||{},submittedAt:r.orderSubmitted,price:r.orderPrice,archivedAt:r.orderArchived}})),nextOffset:rows.length>20?offset+20:null});
   }));
   app.get('/api/admin/orders/:id',limit('admin-order-read',120,60000),h(async(req,res)=>{
-    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:'Заявка не найдена'});
+    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:ORDER_GONE});
     // Ответы и отзыв нужны, чтобы перед удалением показать, что именно исчезнет.
     const count=table=>sb(`/${table}?inv=eq.${i.id}&select=status`).catch(()=>null);
     const [guestPath,alerts,clientAlerts,guests,reviews]=await Promise.all([links.path(i.id),notifications?.forOrder(i.id),clientNotifications?.forOrder(i.id),count('shq_guests'),count('shq_reviews')]);
@@ -55,10 +55,10 @@ export function mountOrders(app,{env,sb,inv,own,h,limit,notifications,clientNoti
   }));
   app.get('/api/admin/notifications',limit('admin-notification-settings',60,60000),h(async(req,res)=>{if(!admin(req,res))return;res.json({...await notifications.status(),client:await clientNotifications?.status()})}));
   app.post('/api/admin/notifications/telegram/test',limit('telegram-test',3,60000),h(async(req,res)=>{if(!admin(req,res))return;res.json(await notifications.testTelegram())}));
-  app.post('/api/admin/orders/:id/notifications/retry',limit('admin-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:'Заявка не найдена'});await notifications.retry(i.id);res.json({ok:true})}));
-  app.post('/api/admin/orders/:id/client-notifications/retry',limit('client-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw problem(404,'Заявка не найдена');await clientNotifications?.retry(i.id);res.json({ok:true})}));
+  app.post('/api/admin/orders/:id/notifications/retry',limit('admin-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:ORDER_GONE});await notifications.retry(i.id);res.json({ok:true})}));
+  app.post('/api/admin/orders/:id/client-notifications/retry',limit('client-notification-retry',10,60000),h(async(req,res)=>{if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)throw problem(404,ORDER_GONE);await clientNotifications?.retry(i.id);res.json({ok:true})}));
   app.post('/api/admin/orders/:id/publish',limit('admin-publish',30,60000),h(async(req,res)=>{
-    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:'Сначала клиент должен отправить заявку'});
+    if(!admin(req,res))return;const i=await inv(req.params.id);if(!i?.data._order)return res.status(404).json({error:i?'Сначала клиент должен отправить заявку':ORDER_GONE});
     if(publishedManually(i)){let link;try{link=await links.ensure(i)}catch{}return res.json({published:true,version:versionOf(i),order:orderForOwner(i),guestPath:link?.path||'/i/'+i.id})}
     assertVersion(i,req.body?.version);
     checkPublication(i);

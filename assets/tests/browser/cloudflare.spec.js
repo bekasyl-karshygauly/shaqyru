@@ -130,10 +130,102 @@ test('the organizer deletes a published invitation in the cabinet',async({page})
   await json(await request.post('/api/rsvp/'+i.id,{data:{name:'Асель',status:'yes',cnt:2,requestId:crypto.randomUUID()}}));
   await page.setViewportSize({width:390,height:844});await page.route(/fonts\./,route=>route.abort());
   await page.goto('/admin#order='+i.id);await page.fill('#k','test-admin');await page.click('#ld');
-  await page.click('#admin-delete');await expect(page.locator('#admin-delete-contents')).toContainText('ответы гостей: 1');await expect(page.locator('#admin-delete-contents')).toContainText('фотографии: 1');await expect(page.locator('#admin-delete-upcoming')).toContainText('15 июля 2099');
-  await page.click('#admin-delete-confirm');await expect(page.locator('.order-removed')).toHaveText('Приглашение «Арман & Айгерім» удалено.');
+  await page.click('#admin-delete');await expect(page.locator('#delete-contents')).toContainText('ответы гостей: 1');await expect(page.locator('#delete-contents')).toContainText('фотографии: 1');await expect(page.locator('#delete-upcoming')).toContainText('15 июля 2099');
+  await page.click('#delete-confirm');await expect(page.locator('.order-removed')).toHaveText('Приглашение «Арман & Айгерім» удалено.');
   await expect(page.locator('.order-item')).toHaveCount(1);await expect(page.locator('.order-item')).toContainText('Соседнее приглашение');
   await gone(photo,p.guestPath,'/i/'+i.id);expect(await sql('SELECT inv FROM shq_guests')).toEqual([]);
+});
+
+// Черновик клиента в браузере: редактор открывает его так же, как после перерыва.
+async function edit(page,i,extra={}){
+  const {data,version}=await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers})),state={...data,id:i.id,tok:i.tok,_localKey:crypto.randomUUID(),_dirty:false,_serverVersion:version,...extra};
+  await page.setViewportSize({width:390,height:664});await page.route(/fonts\./,route=>route.abort());await page.goto('/privacy');
+  await page.evaluate(value=>localStorage.setItem('shq',JSON.stringify(value)),state);await page.goto('/create');await expect(page.locator('#save-status')).toContainText('✓');return state._localKey;
+}
+async function askToDelete(page){await page.getByRole('tab').nth(7).click();await page.locator('.privacy-settings').evaluate(d=>{d.open=true});await page.locator('#delete-invitation').click();await expect(page.locator('#delete-confirm')).toBeEnabled()}
+const lines=page=>page.locator('#delete-contents li').allTextContents();
+const keep=(page,drafts)=>page.evaluate(async rows=>{const {saveDraft}=await import('/draft-store.js');for(const [key,data]of rows)await saveDraft(key,data)},drafts);
+// Всё, что осталось от приглашений в этом браузере.
+const traces=page=>page.evaluate(async()=>{
+  const keys=(name,store)=>new Promise((resolve,reject)=>{const r=indexedDB.open(name);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const q=r.result.transaction(store).objectStore(store).getAllKeys();q.onsuccess=()=>{r.result.close();resolve(q.result)}}});
+  return {drafts:await keys('shaqyru-library','drafts'),history:await keys('shaqyru-history','history'),variants:await keys('shq-design-compare','variants'),current:localStorage.getItem('shq'),copy:localStorage.getItem('shq-recovery')};
+});
+
+for(const [lang,text]of Object.entries({
+  ru:{button:'Удалить приглашение',title:'Удалить приглашение «Арман & Айгерім»?',upcoming:'Праздник 15 июля 2099 г. ещё впереди',advice:'отметьте «Закрыть приглашение для гостей»',confirm:'Удалить навсегда',
+    lines:['тексты и оформление вместе с черновиком в этом браузере','заявка и история согласования','ответы гостей: 1','гости без ответа: 1','фотографии: 2','загруженная музыка','отзыв о заказе','гостевая ссылка']},
+  kz:{button:'Шақыруды өшіру',title:'«Арман & Айгерім» шақыруын өшіресіз бе?',upcoming:'Мереке әлі алда: 2099 жылғы 15 шілде.',advice:'«Қонақтарға шақыруды жабу» белгісін қойыңыз',confirm:'Біржола өшіру',
+    lines:['мәтіндер мен безендіру, осы браузердегі нобаймен бірге','өтінім мен келісу тарихы','қонақтардың жауаптары: 1','жауап бермеген қонақтар: 1','фотолар: 2','жүктелген музыка','тапсырыс туралы пікір','қонақтарға арналған сілтеме']},
+}))test('the client deletes a published invitation in the editor together with its drafts, '+lang,async({page})=>{
+  const content={names:'Арман & Айгерім',lang,photo:await store(),story:[{src:await store()}],date:'2099-07-15',time:'00:30'},i=await create(content),{url:mus}=await json(await upload(wav(),'audio/wav',{query:'?inv='+i.id,headers:i.headers}));
+  const saved=await json(await request.put('/api/inv/'+i.id,{headers:i.headers,data:{version:i.version,data:{...content,mus,musTitle:'song'}}})),p=await publish({...i,version:saved.version}),other=await create({names:'Соседнее приглашение'});
+  await json(await request.post('/api/rsvp/'+i.id,{data:{name:'Асель',status:'yes',cnt:2,requestId:crypto.randomUUID()}}));await json(await request.post(`/api/inv/${i.id}/guests`,{headers:i.headers,data:{names:['Бекзат']}}));
+  await json(await request.post(`/api/inv/${i.id}/review`,{headers:i.headers,data:{name:'Айгерім',rating:5,text:'Спасибо!',consent:true}}));
+  const key=await edit(page,i),second=crypto.randomUUID(),neighbour=crypto.randomUUID();
+  // Ссылку на редактор открывали дважды, поэтому черновиков этого приглашения два.
+  await keep(page,[[second,{names:'Арман & Айгерім',id:i.id,tok:i.tok}],[neighbour,{names:'Соседнее приглашение',id:other.id,tok:other.tok}]]);
+  await page.evaluate(k=>localStorage.setItem('shq-recovery',JSON.stringify({names:'Арман & Айгерім',_localKey:k})),key);await page.locator('#compare-save').evaluate(b=>b.click());await page.locator('#top-lang [data-l='+lang+']').click();
+  await page.getByRole('tab').nth(7).click();await page.locator('#sch').fill('18:00 Банкет');await expect.poll(async()=>(await traces(page)).history).toEqual([key]);expect((await traces(page)).variants).toEqual([key]);
+
+  await askToDelete(page);await expect(page.locator('#delete-invitation')).toHaveText(text.button);await expect(page.locator('#delete-title')).toHaveText(text.title);await expect(page.locator('#delete-upcoming')).toContainText(text.upcoming);
+  expect(await lines(page)).toEqual(text.lines);await expect(page.locator('#delete-warning')).toContainText(text.advice);await expect(page.locator('#delete-cancel')).toBeFocused();
+  await page.keyboard.press('Escape');await expect(page.locator('#delete-dialog')).toBeHidden();await expect(page.locator('#delete-invitation')).toBeFocused();expect((await request.get(p.guestPath)).status()).toBe(200);
+
+  await askToDelete(page);await expect(page.locator('#delete-confirm')).toHaveText(text.confirm);await page.locator('#delete-confirm').click();
+  await page.waitForURL('**/library.html');const notice=page.locator('#library-notice');await expect(notice).toBeInViewport({ratio:1});await expect(notice).toContainText('Приглашение удалено.');await expect(notice).toContainText('Шақыру өшірілді.');
+  await expect(page.locator('.draft-item h2')).toHaveText(['Соседнее приглашение']);expect(await traces(page)).toEqual({drafts:[neighbour],history:[],variants:[],current:null,copy:null});
+  await gone(content.photo,content.story[0].src,mus,p.guestPath,'/i/'+i.id);await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers}),404);
+  for(const table of ['shq_guests','shq_reviews','shq_invitation_slugs','shq_order_notifications'])expect((await sql('SELECT count(*) n FROM '+table))[0].n,table).toBe(0);
+  expect(await sql('SELECT id FROM shq_invitations')).toEqual([{id:other.id}]);expect((await json(await request.get('/api/admin/list',{headers:adminKey}))).items).toEqual([]);
+  await page.reload();await expect(notice).toBeHidden();
+});
+
+test('nothing is saved while the client decides, and a change made meanwhile is shown before deletion',async({page})=>{
+  const i=await create({photo:await store()}),o=await json(await request.post(`/api/inv/${i.id}/order`,{headers:i.headers,data:{version:i.version,contact:{name:'Тест',phone:'+77001234567'}}}));await edit(page,i);
+  const saves=[];page.on('request',r=>{if(r.method()==='PUT')saves.push(r.postDataJSON().data.names)});
+  // Окно открыто сразу после правки, раньше автосохранения.
+  await page.locator('#names').evaluate(input=>{input.value='Асель & Данияр';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#delete-invitation').click()});await expect(page.locator('#delete-confirm')).toBeEnabled();
+  await expect(page.locator('#delete-title')).toHaveText('Удалить приглашение «Асель & Данияр»?');expect(await lines(page)).toEqual(['тексты и оформление вместе с черновиком в этом браузере','заявка и история согласования','фотографии: 1']);
+  await expect(page.locator('#delete-upcoming')).toBeHidden();await expect(page.locator('#delete-warning')).toHaveText('Восстановить их будет нельзя. Заявка исчезнет и у организатора. Если вы отменяете заказ, предупредите его.');
+  await page.waitForTimeout(1200);expect(saves).toEqual([]);
+  await page.locator('#delete-cancel').click();await expect(page.locator('#save-status')).toContainText('✓');expect(saves).toEqual(['Асель & Данияр']);
+
+  // Пока окно открыто, организатор публикует заявку.
+  await askToDelete(page);const {version}=await json(await request.get(`/api/inv/${i.id}/status`,{headers:i.headers}));expect(version).not.toBe(o.version);await json(await request.post(`/api/admin/orders/${i.id}/publish`,{headers:adminKey,data:{version}}));
+  await page.locator('#delete-confirm').click();await expect(page.locator('#delete-error')).toContainText('Приглашение только что изменилось');expect(await lines(page)).toContain('гостевая ссылка');await expect(page.locator('#delete-confirm')).toBeFocused();
+  expect((await sql('SELECT count(*) n FROM shq_invitations'))[0].n).toBe(1);
+  await page.locator('#delete-confirm').click();await page.waitForURL('**/library.html');await expect(page.locator('.draft-item')).toHaveCount(0);expect(await sql('SELECT id FROM shq_invitations')).toEqual([]);
+});
+
+test('the draft with the owner key stays until the server confirms the deletion',async({page})=>{
+  const i=await create(),key=await edit(page,i),path=new RegExp('/api/inv/'+i.id);
+  // Без ответа сервера удалить нельзя: приглашение осталось бы без хозяина.
+  await page.route(path,route=>route.abort());await page.getByRole('tab').nth(7).click();await page.locator('.privacy-settings').evaluate(d=>{d.open=true});await page.locator('#delete-invitation').click();
+  await expect(page.locator('#delete-error')).toContainText('Не удалось проверить приглашение');await expect(page.locator('#delete-confirm')).toBeDisabled();await page.locator('#delete-cancel').click();await page.unroute(path);
+
+  // Сервер удалил приглашение, но ответ потерялся.
+  await askToDelete(page);await page.route(path,async route=>{await route.fetch();await route.abort()});await page.locator('#delete-confirm').click();
+  await expect(page.locator('#delete-error')).toHaveText('Сервер не подтвердил удаление. Нажмите «Удалить навсегда» ещё раз.');expect(await sql('SELECT id FROM shq_invitations')).toEqual([]);expect((await traces(page)).drafts).toEqual([key]);
+  await page.unroute(path);await page.locator('#delete-confirm').click();await page.waitForURL('**/library.html');expect((await traces(page)).drafts).toEqual([]);
+
+  // На другом устройстве остался черновик: он удаляется без запроса к серверу.
+  const lost=await page.context().newPage();await lost.setViewportSize({width:390,height:664});await lost.route(/fonts\./,route=>route.abort());await lost.goto('/create?lang=ru#id='+i.id+'&t='+i.tok);await expect(lost.locator('#invitation-missing')).toBeVisible();
+  const requests=[];lost.on('request',r=>{if(r.url().includes('/api/inv'))requests.push(r.method())});await askToDelete(lost);expect(await lines(lost)).toEqual(['тексты и оформление вместе с черновиком в этом браузере']);
+  await lost.locator('#delete-confirm').click();await lost.waitForURL('**/library.html');await expect(lost.locator('#library-notice')).toBeVisible();expect(requests).toEqual([]);expect((await traces(lost)).drafts).toEqual([]);
+});
+
+test('a draft is deleted without the server, and an invitation being created is not left behind',async({page})=>{
+  await page.setViewportSize({width:390,height:664});await page.route(/fonts\./,route=>route.abort());const requests=[];page.on('request',r=>{if(r.url().includes('/api/inv'))requests.push(r.method())});
+  await page.goto('/create?lang=ru');await page.getByRole('tab').nth(2).click();await page.locator('#names').fill('Черновик');await askToDelete(page);
+  expect(await lines(page)).toEqual(['тексты и оформление вместе с черновиком в этом браузере']);await expect(page.locator('#delete-warning')).toHaveText('Восстановить их будет нельзя.');
+  await page.locator('#delete-confirm').click();await page.waitForURL('**/library.html');await expect(page.locator('.library-empty')).toBeVisible();expect(requests).toEqual([]);
+
+  // Пароль сохраняет приглашение впервые; удаление нажато раньше, чем сервер ответил.
+  await page.route('**/api/inv',async route=>{await new Promise(done=>setTimeout(done,1500));await route.continue()});
+  await page.goto('/create?lang=ru');await page.getByRole('tab').nth(7).click();await page.locator('.privacy-settings').evaluate(d=>{d.open=true});await page.locator('#guest-password').fill('1234');await page.locator('#set-password').click();
+  await page.locator('#delete-invitation').click();await expect(page.locator('#delete-intro')).toHaveText('Проверяем, что исчезнет…');await expect(page.locator('#delete-confirm')).toBeEnabled();expect((await sql('SELECT count(*) n FROM shq_invitations'))[0].n).toBe(1);
+  for(let n=0;n<2&&!page.url().includes('library');n++){await page.locator('#delete-confirm').click();await page.waitForURL('**/library.html',{timeout:4000}).catch(()=>{})}
+  await page.waitForURL('**/library.html');expect(await sql('SELECT id FROM shq_invitations')).toEqual([]);expect((await traces(page)).drafts).toEqual([]);
 });
 
 test('the client learns that the invitation is gone and continues with the draft',async({page})=>{

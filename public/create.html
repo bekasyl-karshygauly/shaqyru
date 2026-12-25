@@ -104,6 +104,8 @@
 <label><input type="checkbox" id="closed"> Закрыть приглашение для гостей</label>
 <label for="closeAt">Закрыть автоматически (необязательно)</label><input type="datetime-local" id="closeAt">
 <p class="mu">Время закрытия указано в часовом поясе мероприятия. Снимите галочку и очистите дату, чтобы открыть приглашение снова.</p>
+<div class="delete-invitation"><button class="gh" id="delete-invitation" type="button" aria-describedby="delete-invitation-note">Удалить приглашение</button>
+<p class="mu" id="delete-invitation-note">Навсегда удаляет приглашение, фото, музыку и ответы гостей. Гостевая ссылка перестанет открываться.</p></div>
 </details>
 <div class="sec-hdr"><h3>7. Программа мероприятия</h3><span class="sec-badge-hint">Тайминг дня</span></div>
 <div class="sch-quick-row">
@@ -156,7 +158,8 @@ import {mountAutoSync} from "/account-client.js";
 import {mountLivePreview} from "/live-preview.js";
 import {mountDetailsEditor} from "/guest-extras.js";
 import {mountPresets} from "/style-presets.js";
-import {saveDraft,readDraft,draftKey,copyDraft} from "/draft-store.js";
+import {saveDraft,readDraft,removeDrafts,draftKey,draftKeys,copyDraft} from "/draft-store.js";
+import {mountClientDelete} from "/client-delete.js";
 import {mountStoryEditor} from "/photo-story.js";
 import {mountSceneEditor} from "/celebration.js";
 import {mountDesignStudio} from "/studio.js";
@@ -175,12 +178,12 @@ let orderState=null,orderPanel,deliveryPanel,deliveryPath=null,publicationError=
 const orderedBefore=!!(S?.id&&S._ordered&&(!ownerRestoreId||ownerRestoreId===S.id));
 const hadDraft=!!S,savedDirty=S?._dirty,savedVersion=S?._serverVersion;S=normalizeState(S||{});S.paid=0;S._dirty=savedDirty===undefined?Boolean(S.id):!!savedDirty;
 const requestedLang=new URLSearchParams(location.search).get('lang');if(requestedLang==='ru'||requestedLang==='kz'){if(S.lang!==requestedLang&&!S.te)S.text=EV[S.ev][requestedLang==='kz'?3:4];S.lang=requestedLang}
-let cloudTimer,cloudJob=Promise.resolve(),revision=0,cloudReady=false,serverVersion=savedVersion||null,conflicted=false,missing=false;
+let cloudTimer,cloudJob=Promise.resolve(),revision=0,cloudReady=false,serverVersion=savedVersion||null,conflicted=false,missing=false,forgotten=false;
 const setSaveStatus=(message,error=false)=>{const el=document.querySelector("#save-status");if(el){el.textContent=message;el.classList.add("show");el.style.color=error?"#dc2626":"";translateEditor(S.lang)}};
 let languageEditor=null,comparison=null,livePreview=null,accountSync=null,editHistory=null,videoExport=null,collaborationPanel=null;
 // Until the server answers, the last known state decides where the order card stands.
 const ordered=()=>cloudReady||publicationVerified?!!(S.paid||orderState):orderedBefore;
-const sv=()=>{livePreview?.update();accountSync?.update();try{const snapshot={...S,_serverVersion:serverVersion,_localKey:libraryKey,_ordered:ordered()};localStorage.setItem("shq",JSON.stringify(snapshot));librarySave=saveDraft(libraryKey,snapshot);librarySave.catch(()=>setSaveStatus("Не удалось обновить список приглашений. Текущий черновик сохранён в браузере.",true));return true}catch(e){setSaveStatus("Не удалось сохранить черновик в браузере",true);return false}};
+const sv=()=>{if(forgotten)return true;livePreview?.update();accountSync?.update();try{const snapshot={...S,_serverVersion:serverVersion,_localKey:libraryKey,_ordered:ordered()};localStorage.setItem("shq",JSON.stringify(snapshot));librarySave=saveDraft(libraryKey,snapshot);librarySave.catch(()=>setSaveStatus("Не удалось обновить список приглашений. Текущий черновик сохранён в браузере.",true));return true}catch(e){setSaveStatus("Не удалось сохранить черновик в браузере",true);return false}};
 document.querySelector("#library-link").onclick=async e=>{e.preventDefault();if(!sv())return;try{await librarySave;await accountSync?.flush();location.assign("/library.html")}catch{setSaveStatus("Не удалось сохранить приглашение в список",true)}};
 const ownerHeaders=()=>({"x-owner-token":S.tok||""});
 init();
@@ -419,17 +422,25 @@ function saveSrv(){
 }
 const saveFailed=e=>{if(!missing)setSaveStatus("Ошибка сохранения: "+e.message,true)};
 function showConflict(){conflicted=true;clearTimeout(cloudTimer);$("#edit-conflict").hidden=false;setSaveStatus("Конфликт версий · черновик сохранён в браузере",true)}
-// Организатор удалил приглашение. Новое создаётся только по нажатию, чтобы не потерять доступ из-за случайного ответа сервера.
+// Приглашение удалили в кабинете или в другом браузере. Новое создаётся только по нажатию, чтобы не потерять доступ из-за случайного ответа сервера.
 function showMissing(){if(missing)return;missing=true;conflicted=cloudReady=false;clearTimeout(cloudTimer);orderState=null;S.paid=0;$("#edit-conflict").hidden=true;pv();setSaveStatus("Приглашения больше нет на сервере · черновик сохранён в браузере",true);showNotice("#invitation-missing")}
 // Сообщения стоят над формой: если страница прокручена вниз, клиент их не увидит.
 function showNotice(id){const el=$(id);el.hidden=false;el.scrollIntoView({block:"center",behavior:"instant"})}
 $("#restart-draft").onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{await librarySave.catch(()=>{});await saveDraft(libraryKey,{...copyDraft(S),names:S.names});location.replace("/create?draft="+libraryKey)}catch{button.disabled=false;setSaveStatus("Не удалось сохранить черновик в браузере",true)}};
 $("#files-missing-close").onclick=()=>{$("#files-missing").hidden=true};
+// Черновик лежит в браузере в нескольких местах: список, история изменений, вариант для сравнения и запасная копия.
+async function forgetDraft(){
+  forgotten=true;clearTimeout(cloudTimer);
+  try{
+    await librarySave.catch(()=>{});const keys=await draftKeys(libraryKey,S.id);
+    await Promise.all([removeDrafts(keys),editHistory?.remove(keys),comparison?.remove(keys)]);
+  }catch{forgotten=false;throw Object.assign(new Error(S.lang==="kz"?"Браузердегі нобайды өшіру мүмкін болмады. «Біржола өшіру» түймесін қайта басыңыз.":"Не удалось удалить черновик в браузере. Нажмите «Удалить навсегда» ещё раз."),{status:0})}
+}
 $("#download-draft").onclick=()=>download(JSON.stringify(cdata(),null,2),"application/json;charset=utf-8","invitation-draft.json");
 $("#reload-server").onclick=async()=>{try{
   const latest=await api("GET",`/api/inv/${S.id}/status`);
   // Retain a recovery copy before replacing local edits at the user's request.
-  try{localStorage.setItem("shq-recovery",JSON.stringify(cdata()))}catch(e){download(JSON.stringify(cdata(),null,2),"application/json;charset=utf-8","invitation-recovery.json")}
+  try{localStorage.setItem("shq-recovery",JSON.stringify({...cdata(),_localKey:libraryKey}))}catch(e){download(JSON.stringify(cdata(),null,2),"application/json;charset=utf-8","invitation-recovery.json")}
   serverVersion=latest.version||"legacy";S={...normalizeState(latest.data),id:S.id,tok:S.tok,paid:latest.paid?1:0,paidTier:latest.paidTier||0,_dirty:false};conflicted=false;$("#edit-conflict").hidden=true;passwordStatus(!!latest.passwordSet);all();editHistory?.capture();sv();setSaveStatus("✓ Сохранено на сервере");
 }catch(e){setSaveStatus(e.message,true)}};
 function openPreview(full=true){
@@ -517,6 +528,7 @@ deliveryPanel=mountInvitationDelivery($('#editor-delivery-panel'),{onRefresh:()=
 languageEditor=mountLanguageEditor($('#sec-ev'),{state:()=>S,onChange:showSaveIndicator});
 comparison=mountComparison($('#design-comparison'),{key:libraryKey,state:()=>S,apply:data=>{Object.assign(S,data);introPhotoEditor?.update();all();showSaveIndicator()}});
 detailsEditor=mountDetailsEditor($('#guest-details-editor'),{state:()=>S,onChange:showSaveIndicator});
+mountClientDelete({button:$('#delete-invitation'),state:()=>S,saved:()=>!!S.id&&!missing,request:api,queue:task=>cloudJob=cloudJob.catch(()=>{}).then(task),pause:()=>clearTimeout(cloudTimer),resume:()=>{if(S._dirty&&cloudReady&&!conflicted)saveSrv().catch(saveFailed)},forget:forgetDraft});
 collaborationPanel=mountCollaboration($('#collaboration-owner'),{state:()=>S,request:api,save:saveSrv,version:()=>serverVersion,onVersion:v=>{serverVersion=v;sv()}});
 videoExport=mountVideoExport($('#video-export'),{state:()=>S});
 animationTools=mountAnimationTools($('#animation-tools'),{catalog:ANIMS,state:()=>S,translations:KZ,onFilter:()=>{animGal();translateEditor(S.lang)},onChoose:id=>{S.anim=id;animGal();sv();showSaveIndicator()},onPreview:id=>showIntro({...S,anim:id},null,{manual:true})});

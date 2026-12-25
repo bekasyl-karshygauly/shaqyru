@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import {clean} from './validate.js';
 import {assertVersion,updateInvitation} from './invitation-store.js';
-import {contentHash,servicesHash,logOrder,orderView,checkPublication,problem} from './order-domain.js';
+import {contentHash,servicesHash,logOrder,orderView,checkPublication,problem,ORDER_GONE} from './order-domain.js';
 import {ORDER_STATUSES} from './public/order-model.js';
 
 export function mountOrderWorkflow(app,{sb,inv,own,admin,h,limit,clientNotifications}){
   async function ownerOrder(req,res){const i=await own(req,res);if(!i)return null;if(!i.data._order)throw problem(404,'Сначала отправьте заявку.');return i}
-  async function adminOrder(req,res){if(!admin(req,res))return null;const i=await inv(req.params.id);if(!i?.data._order)throw problem(404,'Заявка не найдена');return i}
+  async function adminOrder(req,res){if(!admin(req,res))return null;const i=await inv(req.params.id);if(!i?.data._order)throw problem(404,ORDER_GONE);return i}
   async function save(i,order,res){const data={...i.data,_order:order},version=await updateInvitation(sb,i,data);clientNotifications?.kick();res.json({order:orderView({data}),version})}
   app.get('/api/services',h(async(req,res)=>res.json(await sb('/shq_services?enabled=eq.true&select=id,name_ru,name_kz,price,enabled,version&order=position.asc,id.asc'))));
   app.get('/api/admin/services',h(async(req,res)=>{if(!admin(req,res))return;res.json(await sb('/shq_services?select=*&order=position.asc,id.asc'))}));

@@ -7,8 +7,8 @@ import {removeOrphans} from '../cloudflare/media.js';
 async function fixture(){
   const {app,tables,storage}=workflowFixture(),server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));
   const origin='http://127.0.0.1:'+server.address().port;
-  const call=async(path,{method='GET',body,owner,admin}={})=>{
-    const r=await fetch(origin+path,{method,headers:{'Content-Type':'application/json',...(owner?{'x-owner-token':owner}:{}),...(admin?{'x-admin-key':admin===true?'test-admin':admin}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+  const call=async(path,{method='GET',body,owner,admin,editor}={})=>{
+    const r=await fetch(origin+path,{method,headers:{'Content-Type':'application/json',...(owner?{'x-owner-token':owner}:{}),...(editor?{'x-collaboration-token':editor}:{}),...(admin?{'x-admin-key':admin===true?'test-admin':admin}:{})},body:body===undefined?undefined:JSON.stringify(body)});
     return {status:r.status,body:await r.json()};
   };
   const ok=async(...args)=>{const r=await call(...args);assert.equal(r.status,200,JSON.stringify(r.body));return r.body};
@@ -50,6 +50,28 @@ test('answers, review, address and music leave with the invitation while others 
     for(const path of ['/api/i/'+i.id,'/i/'+i.id,p.guestPath])assert.equal((await f.call(path)).status,404,path);
     assert.equal((await f.call('/api/i/'+copy.id)).status,200);assert.equal((await f.call('/api/admin/orders/'+copy.id,{admin:true})).body.guestPath,other.guestPath);
     assert.equal((await f.remove(i,detail.version)).status,404);
+  }finally{await f.close()}
+});
+
+test('the client deletes their own invitation at any stage, strangers and co-editors cannot',async()=>{
+  const f=await fixture();try{
+    const own=(i,version,options={owner:i.tok})=>f.call('/api/inv/'+i.id,{method:'DELETE',body:{version},...options});
+    // Приглашение без заявки в кабинете не видно: удалить его может только сам клиент.
+    const draft=await f.create();assert.deepEqual(await own(draft,draft.version),{status:200,body:{deleted:true}});assert.equal(f.tables.shq_invitations.length,0);
+
+    const i=await f.create(),song=await f.music(i);await f.publish(i);
+    await f.ok('/api/rsvp/'+i.id,{method:'POST',body:{name:'Гость',status:'yes',cnt:2,requestId:crypto.randomUUID()}});
+    const before=await f.ok(`/api/inv/${i.id}/status`,{owner:i.tok}),editor=await f.ok(`/api/inv/${i.id}/collaborators`,{method:'POST',owner:i.tok,body:{version:before.version,role:'editor'}}),{version}=editor;
+    for(const options of [{},{owner:'a'.repeat(48)},{editor:editor.token},{owner:editor.token},{admin:true}])assert.equal((await own(i,version,options)).status,403);
+    for(const old of [before.version,undefined]){const stale=await own(i,old);assert.equal(stale.status,409);assert.equal(stale.body.conflict,true)}
+    assert.equal(f.tables.shq_guests.length,1);assert.equal(f.storage.size,1);
+
+    assert.deepEqual(await own(i,version),{status:200,body:{deleted:true}});
+    for(const [name,rows]of Object.entries(f.tables))assert.equal(rows.filter(row=>row.inv===i.id||row.id===i.id).length,0,name);
+    assert.equal(f.storage.size,0,song);assert.equal((await f.call('/api/i/'+i.id)).status,404);
+    const again=await own(i,version);assert.equal(again.status,404);assert.equal(again.body.missing,true);
+    // Организатор с открытой заявкой понимает, куда она делась.
+    for(const [path,method]of [['','GET'],['/publish','POST'],['/quote','POST']]){const r=await f.call('/api/admin/orders/'+i.id+path,{method,admin:true,body:method==='GET'?undefined:{version,amount:5000}});assert.equal(r.status,404,path);assert.match(r.body.error,/клиент удалил приглашение/,path)}
   }finally{await f.close()}
 });
 

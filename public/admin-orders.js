@@ -48,6 +48,14 @@ const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=v
 function badge(order){return orderStatus(order?.status||'submitted')+(order?.archivedAt?' · Архив':'')}
 // Сообщение об удалении стоит на месте строки, пока организатор не займётся другим.
 function showRemoved(focus){if(!removed)return;const note=text('p',removed.message,'order-removed');note.tabIndex=-1;$('#ls').insertBefore(note,$('#ls').children[removed.index]||null);trigger=note;if(focus)note.focus({preventScroll:true})}
+// Заявки больше нет: её удалили здесь или это сделал клиент.
+function dropOrder(id,message){
+  const rows=[...$('#ls').children],index=rows.findIndex(row=>row.dataset.id===id);rows[index]?.remove();
+  removed={index:Math.max(index,0),message};
+  if(current?.id===id){showRemoved();$('#admin-detail').close()}else showRemoved(true);
+  trigger.scrollIntoView({block:'nearest'});
+  if(offset&&!$('#ls').querySelector('.order-item'))offset-=20;void load();
+}
 const reload=()=>{removed=null;return load()};
 async function load(){const id=++requestId;$('#admin-refresh').disabled=true;status.textContent='Загружаем заявки…';try{
   const filter=$('#order-filter').value,j=await api(`/api/admin/list?status=${filter}&offset=${offset}&archived=${$('#admin-archived').checked}`);if(id!==requestId)return;
@@ -56,7 +64,7 @@ async function load(){const id=++requestId;$('#admin-refresh').disabled=true;sta
   showRemoved(reading);
   nextOffset=j.nextOffset;$('#admin-prev').disabled=offset===0;$('#admin-next').disabled=nextOffset===null;$('#admin-range').textContent=j.items.length?`${offset+1}–${offset+j.items.length}`:'0 заявок';$('#admin-orders').hidden=false;status.textContent='Список обновлён';void workflow.refreshStats();
 }catch(e){if(id===requestId)status.textContent=e.message}finally{if(id===requestId)$('#admin-refresh').disabled=false}}
-async function openOrder(id,button){const generation=++detailGeneration;busy=removed=null;$('.order-removed')?.remove();if(button)button.disabled=true;trigger=button||$('#admin-refresh');try{const result=checkedDetail(await api('/api/admin/orders/'+id),id);if(generation!==detailGeneration)return;current=result;renderDetail();renderPreview();detailFeedback('');history.replaceState(null,'','#order='+id);if(!$('#admin-detail').open)$('#admin-detail').showModal();$('#admin-close').focus()}catch(e){if(generation===detailGeneration)status.textContent=e.message}finally{if(button)button.disabled=false}}
+async function openOrder(id,button){const generation=++detailGeneration;busy=removed=null;$('.order-removed')?.remove();if(button)button.disabled=true;trigger=button||$('#admin-refresh');try{const result=checkedDetail(await api('/api/admin/orders/'+id),id);if(generation!==detailGeneration)return;current=result;renderDetail();renderPreview();detailFeedback('');history.replaceState(null,'','#order='+id);if(!$('#admin-detail').open)$('#admin-detail').showModal();$('#admin-close').focus()}catch(e){if(generation!==detailGeneration)return;if(e.status===404)dropOrder(id,e.message);else status.textContent=e.message}finally{if(button)button.disabled=false}}
 function renderDetail(){const o=current.order,contact=o.contact||{};$('#admin-detail-title').textContent=current.data.names||'Заявка';$('#admin-detail-state').textContent=badge(o)+(Number.isFinite(o.price)?' · '+o.price.toLocaleString('ru-RU')+' ₸':'');$('#admin-contact').textContent=`Клиент: ${contact.name||'не указано'}\nТелефон: ${contact.phone||'не указан'}\nEmail: ${contact.email||'не указан'}`;$('#admin-note').textContent=o.note?'Комментарий: '+o.note:'Без комментария';$('#admin-publish').hidden=o.status==='published';$('#admin-guest-link').hidden=o.status!=='published';$('#admin-guest-link').href=current.guestPath||'/i/'+current.id;
   const labels={pending:'Ожидает подключения или отправки',processing:'Отправляется',retry:'Повторная попытка запланирована',sent:'Принято сервисом',failed:'Не удалось отправить'},seen=new Set();$('#admin-delivery').replaceChildren();
   for(const n of current.notifications||[]){const kind=n.kind||'order',group=kind+':'+n.channel;if(seen.has(group))continue;seen.add(group);$('#admin-delivery').append(text('p',(kind==='rsvp'?'Ответы гостей · ':'Заявка · ')+(n.channel==='telegram'?'Telegram':'WhatsApp')+': '+(labels[n.status]||n.status)))}
@@ -99,9 +107,4 @@ setInterval(()=>{if(key&&!document.hidden&&!$('#admin-detail').open)load()},3000
 
 async function updateWorkflow(path,body){if(busy||!current)return;const active=current,generation=detailGeneration,operation={generation,kind:'workflow'};busy=operation;syncBusy();try{const j=await api('/api/admin/orders/'+active.id+'/'+path,{method:'POST',body:JSON.stringify({...body,version:active.version})});if(sameDetail(active,generation)){current={...current,order:j.order,version:j.version};renderDetail()}void load();return sameDetail(active,generation)?j:undefined}finally{if(busy===operation){busy=null;syncBusy()}}}
 const workflow=mountAdminWorkflow({api,getCurrent:()=>current,change:updateWorkflow});
-mountAdminDelete({getCurrent:()=>current,reload:reloadDetail,remove:({id,version})=>api('/api/admin/orders/'+id,{method:'DELETE',body:JSON.stringify({version})}),onDeleted({id},message){
-  const rows=[...$('#ls').children],index=rows.findIndex(row=>row.dataset.id===id);rows[index]?.remove();
-  removed={index:Math.max(index,0),message};
-  if(current?.id===id){showRemoved();$('#admin-detail').close();trigger.scrollIntoView({block:'nearest'})}
-  if(offset&&!$('#ls').querySelector('.order-item'))offset-=20;void load();
-}});
+mountAdminDelete({getCurrent:()=>current,reload:reloadDetail,remove:({id,version})=>api('/api/admin/orders/'+id,{method:'DELETE',body:JSON.stringify({version})}),onDeleted:({id},message)=>dropOrder(id,message)});

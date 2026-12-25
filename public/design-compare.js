@@ -1,3 +1,4 @@
+import {removeRecords} from './draft-store.js';
 const styleKeys=['dsg','c','font','frame','photo','cover','introPhoto','introX','introY','pl','ps','pf','anim','fx','scene','sceneSpeed','sceneDensity'];
 export const styleSnapshot=s=>structuredClone(Object.fromEntries(styleKeys.map(k=>[k,s[k]])));
 export function mountComparison(host,{key,state,apply}){
@@ -31,5 +32,5 @@ export function mountComparison(host,{key,state,apply}){
     dialog.showModal();close.focus();
   };
   db.then(d=>new Promise((resolve,reject)=>{const r=d.transaction('variants').objectStore('variants').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})).then(value=>{if(value)saved=styleSnapshot(normalizeState({...state(),...value}))}).catch(()=>{status.textContent=t('Сравнение будет доступно до закрытия страницы.','Салыстыру бет жабылғанша қолжетімді.')}).finally(()=>{loading=false;labels()});
-  document.addEventListener('shq:changed',labels);labels();return {update:labels};
+  document.addEventListener('shq:changed',labels);labels();return {update:labels,remove:keys=>pending.catch(()=>{}).then(()=>removeRecords(db,'variants',keys))};
 }

@@ -18,3 +18,11 @@ test('copy of a published invitation drops owner access and guest list',async({p
   await expect(page.locator('#names')).toHaveValue('Той — копия');
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('shq')));expect(saved.id).toBeUndefined();expect(saved.tok).toBeUndefined();expect(saved.paid).toBe(0);expect(saved.closed).toBe(false);expect(saved._serverVersion).toBeNull();
 });
+test('returning with the Back button does not show a deleted draft',async({page})=>{
+  const keys=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];await page.goto('/library.html');
+  await page.evaluate(async keys=>{const {saveDraft}=await import('/draft-store.js');for(const [n,key]of keys.entries())await saveDraft(key,{names:'Праздник '+(n+1)})},keys);
+  await page.reload();await expect(page.locator('.draft-item')).toHaveCount(2);
+  // Так браузер сообщает, что вернул страницу из памяти.
+  await page.evaluate(async key=>{const {removeDrafts}=await import('/draft-store.js');await removeDrafts([key]);dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))},keys[0]);
+  await expect(page.locator('.draft-item h2')).toHaveText('Праздник 2');
+});
